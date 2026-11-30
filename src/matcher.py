@@ -109,3 +109,49 @@ def resolve_tracks_to_video_ids(tracks_to_resolve: List[Dict[str, Any]], yt_clie
         time.sleep(0.1)
 
     return resolved
+
+
+def compare_playlists(
+    spotify_tracks: List[Dict[str, Any]],
+    yt_tracks: List[Dict[str, Any]]
+) -> Dict[str, Any]:
+    """
+    Bidirectionally compares a Spotify playlist and a YouTube Music playlist.
+    Returns counts and lists of tracks missing from each side.
+    """
+    _, only_in_spotify = deduplicate_tracks(yt_tracks, spotify_tracks)
+
+    # Now find tracks in YT that are missing from Spotify
+    sp_title_set = set()
+    sp_pair_set = set()
+    for st in spotify_tracks:
+        t_norm = clean_title(st.get("name", ""))
+        if t_norm:
+            sp_title_set.add(t_norm)
+            for a in st.get("artists", []):
+                a_norm = clean_title(a)
+                if a_norm:
+                    sp_pair_set.add((t_norm, a_norm))
+
+    only_in_yt = []
+    seen_yt = set()
+    for yt in yt_tracks:
+        y_title_norm = clean_title(yt.get("title", ""))
+        y_artists_norm = [clean_title(a.get("name", "")) for a in yt.get("artists", []) if clean_title(a.get("name", ""))]
+
+        is_match = any((y_title_norm, a) in sp_pair_set for a in y_artists_norm)
+        if not is_match and y_title_norm and y_title_norm in sp_title_set and len(y_title_norm) > 4:
+            is_match = True
+
+        if not is_match:
+            key = (y_title_norm, tuple(y_artists_norm))
+            if key not in seen_yt:
+                seen_yt.add(key)
+                only_in_yt.append(yt)
+
+    return {
+        "spotify_count": len(spotify_tracks),
+        "yt_count": len(yt_tracks),
+        "only_in_spotify": only_in_spotify,
+        "only_in_yt": only_in_yt,
+    }

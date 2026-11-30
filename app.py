@@ -3,7 +3,6 @@ import sys
 import json
 import time
 import threading
-import subprocess
 import webbrowser
 import gettext
 
@@ -17,330 +16,396 @@ def _safe_translation(domain, localedir=None, languages=None, class_=None, fallb
 gettext.translation = _safe_translation
 
 import webview
-from ytmusicapi import YTMusic
-
-from src.logger import setup_logger, get_logger, get_recent_logs, clear_logs
+from src.logger import setup_logger, get_recent_logs, clear_logs
 from src.config import get_base_dir, get_resource_path, get_file_path
-from src.auth import (
-    load_headers,
-    save_headers,
-    validate_headers,
-    check_auth_status,
-    auto_detect_browser_session,
-    disconnect_session,
-    parse_custom_headers
-)
-from src.extractor import fetch_youtube_playlist, load_spotify_csv
-from src.matcher import deduplicate_tracks, resolve_tracks_to_video_ids
-from src.syncer import create_and_populate_playlist
+from src.spotify_client import SpotifyClient, extract_spotify_playlist_id
+from src.youtube_client import YouTubeClient, extract_youtube_playlist_id
+from src.matcher import compare_playlists
 from src.ui import DASHBOARD_HTML
 
 logger = setup_logger()
 
+
+def _copy_to_windows_clipboard(text: str) -> None:
+    """Copies text to the Windows clipboard silently without opening any console window."""
+    try:
+        import win32clipboard
+        import win32con
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, text)
+        finally:
+            win32clipboard.CloseClipboard()
+    except ImportError:
+        import subprocess
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        subprocess.run(["clip"], input=text.encode("utf-16le"), check=True, creationflags=creationflags)
+
+
 class SyncAppApi:
-    def __init__(self, window=None):
-        self._window = window
-        self.authenticated = False
-        self.account_name = ""
-        self.browser_json_path = get_file_path("browser.json")
-        self.tracks_json_path = get_resource_path("final_playlist_tracks.json")
-        
+    def __init__(self):
+        self._window = None
+        self.config_path = get_file_path("oauth_config.json")
+        self.bundled_config_path = get_resource_path("oauth_config.json")
+        self.spotify_token_path = get_file_path("spotify_token.json")
+        self.youtube_token_path = get_file_path("youtube_token.json")
+
+        self.config = self._load_oauth_config()
+        self.spotify = SpotifyClient(self.spotify_token_path, self.config.get("spotify_client_id", ""))
+        self.youtube = YouTubeClient(
+            self.youtube_token_path,
+            self.config.get("google_client_id", ""),
+            self.config.get("google_client_secret", ""),
+        )
+
+        # In-memory comparison state (never pre-loaded from personal files)
+        self._last_comparison = None
+        self._spotify_tracks = []
+        self._yt_tracks = []
+        self._spotify_playlist_id = ""
+        self._yt_playlist_id = ""
+
         logger.info(f"Initialized SyncAppApi. Base directory: {get_base_dir()}")
-        logger.info(f"Tracks data file: {self.tracks_json_path}")
-        
-        # Fast local session verification (takes ~2ms)
-        self.check_existing_auth()
 
     def set_window(self, window):
         self._window = window
 
-    def check_existing_auth(self):
-        """Rapidly verifies existing browser.json or checks Chrome session in < 0.05s."""
-        if os.path.exists(self.browser_json_path):
-            is_valid, acct_info, msg = check_auth_status(self.browser_json_path)
-            if is_valid:
-                self.authenticated = True
-                self.account_name = "YouTube Music User"
-                logger.info(f"Loaded existing session: {msg}")
-                return True
-
-        # Auto-detect from Chrome if no saved file
-        ok, headers, msg = auto_detect_browser_session()
-        if ok and headers:
-            save_headers(headers, self.browser_json_path)
-            self.authenticated = True
-            self.account_name = "YouTube Music User"
-            logger.info(f"Auto-detected browser session: {msg}")
-            return True
-
-        self.authenticated = False
-        self.account_name = ""
-        return False
-
-    def open_login_browser(self):
-        """Opens YouTube Music in user's browser so they can log in themselves."""
-        logger.info("Opening YouTube Music in browser for user login...")
-        webbrowser.open("https://music.youtube.com")
-        return {"status": "opened"}
-
-    def capture_browser_session(self):
-        """Captures session cookies from the browser after user logs in."""
-        logger.info("Capturing browser session after user login...")
-        ok, headers, msg = auto_detect_browser_session(validate_live=True)
-        if ok and headers:
-            save_headers(headers, self.browser_json_path)
-            self.authenticated = True
-            self.account_name = "YouTube Music User"
-            logger.info(f"Successfully captured and verified session: {msg}")
-            return {"success": True, "message": "Successfully captured session and connected to YouTube Music!"}
-        
-        logger.warning(f"Session capture failed: {msg}")
-        return {"success": False, "message": msg}
-
-    def disconnect_account(self):
-        """Disconnects the current account and deletes browser.json."""
-        logger.info("Disconnecting current account...")
-        disconnect_session(self.browser_json_path)
-        self.authenticated = False
-        self.account_name = ""
-        return {"success": True, "message": "Disconnected successfully."}
-
-    def save_manual_headers(self, raw_input: str):
-        """Allows pasting manual headers or JSON session."""
-        logger.info("Processing manual session input...")
-        ok, headers, msg = parse_custom_headers(raw_input)
-        if not ok or not headers:
-            logger.warning(f"Manual parse failed: {msg}")
-            return {"success": False, "message": msg}
-
-        save_headers(headers, self.browser_json_path)
-        self.authenticated = True
-        self.account_name = "YouTube Music User"
-        logger.info("Saved manual session successfully.")
-        return {"success": True, "message": "Custom session saved and verified!"}
-
-    def get_stats(self):
-        """Returns statistics and authentication status to the UI."""
-        summary = {}
-        total = 0
-
-        # Ensure auth state is fresh
-        if not self.authenticated and os.path.exists(self.browser_json_path):
-            self.check_existing_auth()
-
-        if os.path.exists(self.tracks_json_path):
-            try:
-                with open(self.tracks_json_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                summary = data.get("summary", {})
-                total = len(data.get("final_ordered_tracks", []))
-            except Exception as e:
-                logger.error(f"Error reading tracks file: {e}")
-
-        logger.info(f"get_stats: authenticated={self.authenticated}, total_tracks={total}")
+    def _load_oauth_config(self) -> dict:
+        for path in (self.config_path, self.bundled_config_path):
+            if path and os.path.exists(path):
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        return json.load(f)
+                except Exception as e:
+                    logger.warning(f"Failed reading config {path}: {e}")
         return {
-            "authenticated": self.authenticated,
-            "account_name": self.account_name,
-            "summary": summary,
-            "total": total
+            "spotify_client_id": "",
+            "google_client_id": "",
+            "google_client_secret": "",
         }
 
-    def select_spotify_csv(self):
-        """Opens a native Windows file dialog to let the user select any Spotify CSV."""
+    def get_oauth_config(self):
+        return {
+            "spotify_client_id": self.config.get("spotify_client_id", ""),
+            "google_client_id": self.config.get("google_client_id", ""),
+            "google_client_secret": self.config.get("google_client_secret", ""),
+        }
+
+    def save_oauth_config(self, spotify_client_id: str, google_client_id: str, google_client_secret: str):
+        self.config = {
+            "spotify_client_id": (spotify_client_id or "").strip(),
+            "google_client_id": (google_client_id or "").strip(),
+            "google_client_secret": (google_client_secret or "").strip(),
+        }
+        with open(self.config_path, "w", encoding="utf-8") as f:
+            json.dump(self.config, f, indent=2)
+        self.spotify.client_id = self.config["spotify_client_id"]
+        self.youtube.client_id = self.config["google_client_id"]
+        self.youtube.client_secret = self.config["google_client_secret"]
+        logger.info("Saved OAuth API credentials to oauth_config.json.")
+        return {"success": True, "message": "API credentials saved!"}
+
+    def get_auth_state(self):
+        """Returns current Spotify & YouTube auth status and user names."""
+        sp_authed = self.spotify.is_authenticated()
+        yt_authed = self.youtube.is_authenticated()
+        sp_name = ""
+        yt_name = ""
+
+        if sp_authed:
+            try:
+                p = self.spotify.get_profile()
+                sp_name = p.get("display_name") or p.get("id") or "Spotify User"
+            except Exception as e:
+                logger.warning(f"Spotify profile check failed: {e}")
+                sp_authed = False
+
+        if yt_authed:
+            try:
+                p = self.youtube.get_profile()
+                yt_name = p.get("name") or "YouTube User"
+            except Exception as e:
+                logger.warning(f"YouTube profile check failed: {e}")
+                yt_authed = False
+
+        return {
+            "spotify_authenticated": sp_authed,
+            "spotify_name": sp_name,
+            "youtube_authenticated": yt_authed,
+            "youtube_name": yt_name,
+            "has_spotify_client": bool(self.config.get("spotify_client_id")),
+            "has_google_client": bool(self.config.get("google_client_id") and self.config.get("google_client_secret")),
+        }
+
+    def login_spotify(self):
+        """Launches Spotify OAuth popup in background thread and notifies UI."""
+        def _worker():
+            ok, msg = self.spotify.start_oauth_login(self.config.get("spotify_client_id", ""))
+            self._eval_js(f"window.onAuthComplete('spotify', {str(ok).lower()}, {json.dumps(msg)});")
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"started": True}
+
+    def disconnect_spotify(self):
+        self.spotify.disconnect()
+        return {"success": True}
+
+    def login_youtube(self):
+        """Launches Google OAuth popup in background thread and notifies UI."""
+        def _worker():
+            ok, msg = self.youtube.start_oauth_login(
+                self.config.get("google_client_id", ""),
+                self.config.get("google_client_secret", ""),
+            )
+            self._eval_js(f"window.onAuthComplete('youtube', {str(ok).lower()}, {json.dumps(msg)});")
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"started": True}
+
+    def disconnect_youtube(self):
+        self.youtube.disconnect()
+        return {"success": True}
+
+    def get_user_playlists(self):
+        """Fetches playlists from connected Spotify & YouTube accounts for dropdowns."""
+        sp_lists = []
+        yt_lists = []
+        if self.spotify.is_authenticated():
+            try:
+                sp_lists = self.spotify.get_user_playlists()
+            except Exception as e:
+                logger.warning(f"Failed fetching Spotify playlists: {e}")
+        if self.youtube.is_authenticated():
+            try:
+                yt_lists = self.youtube.get_user_playlists()
+            except Exception as e:
+                logger.warning(f"Failed fetching YouTube playlists: {e}")
+        return {"spotify": sp_lists, "youtube": yt_lists}
+
+    def start_compare(self, spotify_input: str, yt_input: str):
+        """Fetches both playlists and compares them bidirectionally."""
+        threading.Thread(target=self._run_compare, args=(spotify_input, yt_input), daemon=True).start()
+        return {"started": True}
+
+    def _run_compare(self, spotify_input: str, yt_input: str):
         try:
-            file_types = ('CSV Files (*.csv)', 'All files (*.*)')
-            res = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=file_types)
-            if res and len(res) > 0:
-                selected_path = res[0]
-                logger.info(f"User selected CSV: {selected_path}")
-                return {
-                    "path": selected_path,
-                    "filename": os.path.basename(selected_path)
-                }
-        except Exception as e:
-            logger.error(f"File dialog error: {e}")
-        return None
-
-    def start_analysis(self, yt_playlist_input: str, spotify_csv_path: str):
-        """Starts analyzing a custom YouTube playlist and Spotify CSV in the background."""
-        threading.Thread(target=self._run_analysis, args=(yt_playlist_input, spotify_csv_path), daemon=True).start()
-        return {"status": "analysis_started"}
-
-    def _run_analysis(self, yt_playlist_input: str, spotify_csv_path: str):
-        logger.info(f"Starting custom analysis for playlist '{yt_playlist_input}' with CSV '{spotify_csv_path}'...")
-        try:
-            # 1. Resolve CSV path
-            if not os.path.isabs(spotify_csv_path):
-                spotify_csv_path = get_resource_path(spotify_csv_path)
-
-            if not os.path.exists(spotify_csv_path):
-                err = f"Spotify CSV file not found: {spotify_csv_path}"
-                logger.error(err)
-                self._update_progress(0, err, error=True, is_analysis=True)
+            if not self.spotify.is_authenticated():
+                self._update_progress(0, "Please sign in to Spotify first.", error=True)
+                return
+            if not self.youtube.is_authenticated():
+                self._update_progress(0, "Please sign in to YouTube first.", error=True)
                 return
 
-            # 2. Extract Playlist ID
-            playlist_id = yt_playlist_input.strip()
-            if "list=" in playlist_id:
-                playlist_id = playlist_id.split("list=")[1].split("&")[0]
+            sp_id = extract_spotify_playlist_id(spotify_input)
+            yt_id = extract_youtube_playlist_id(yt_input)
+            if not sp_id or not yt_id:
+                self._update_progress(0, "Please enter or select both a Spotify playlist and a YouTube playlist.", error=True)
+                return
 
-            self._update_progress(10, f"Fetching YouTube playlist tracks for ID: {playlist_id}...", is_analysis=True)
-            yt_client = YTMusic(self.browser_json_path) if os.path.exists(self.browser_json_path) else YTMusic()
-            yt_tracks = fetch_youtube_playlist(playlist_id, yt_client=yt_client)
-            logger.info(f"Fetched {len(yt_tracks)} tracks from YouTube playlist.")
+            self._update_progress(15, "Fetching tracks from Spotify playlist...")
+            sp_tracks = self.spotify.fetch_playlist_tracks(sp_id)
 
-            self._update_progress(35, f"Reading Spotify CSV ({os.path.basename(spotify_csv_path)})...", is_analysis=True)
-            spotify_tracks = load_spotify_csv(spotify_csv_path)
-            logger.info(f"Loaded {len(spotify_tracks)} tracks from Spotify CSV.")
+            self._update_progress(45, "Fetching tracks from YouTube playlist...")
+            yt_tracks = self.youtube.fetch_playlist_tracks(yt_id)
 
-            self._update_progress(55, "Deduplicating tracks against your YouTube library...", is_analysis=True)
-            matched, to_add = deduplicate_tracks(yt_tracks, spotify_tracks)
-            logger.info(f"Deduplication complete. Matches: {len(matched)}. Unique to add: {len(to_add)}.")
+            self._update_progress(75, "Comparing playlists and finding missing tracks...")
+            comp = compare_playlists(sp_tracks, yt_tracks)
 
-            self._update_progress(70, f"Resolving {len(to_add)} unique tracks to YouTube video IDs...", is_analysis=True)
-            resolved_spotify = resolve_tracks_to_video_ids(to_add, yt_client=yt_client)
-
-            # Combine final ordered list
-            final_ordered = []
-            final_ordered.extend(yt_tracks)
-            final_ordered.extend(resolved_spotify)
+            self._spotify_tracks = sp_tracks
+            self._yt_tracks = yt_tracks
+            self._spotify_playlist_id = sp_id
+            self._yt_playlist_id = yt_id
+            self._last_comparison = comp
 
             summary = {
-                "original_yt_count": len(yt_tracks),
-                "spotify_liked_count": len(spotify_tracks),
-                "matched_count": len(matched),
-                "new_spotify_added_count": len(resolved_spotify),
-                "final_playlist_count": len(final_ordered)
+                "spotify_count": comp["spotify_count"],
+                "yt_count": comp["yt_count"],
+                "only_in_spotify_count": len(comp["only_in_spotify"]),
+                "only_in_yt_count": len(comp["only_in_yt"]),
             }
-
-            output_data = {
-                "summary": summary,
-                "final_ordered_tracks": final_ordered
-            }
-
-            # Save to final_playlist_tracks.json
-            save_path = get_file_path("final_playlist_tracks.json")
-            with open(save_path, "w", encoding="utf-8") as f:
-                json.dump(output_data, f, indent=2)
-
-            self.tracks_json_path = save_path
-            msg = f"Analysis complete! {len(final_ordered)} tracks prepared."
-            logger.info(msg)
-            self._update_progress(100, msg, completed=True, is_analysis=True)
-
+            logger.info(
+                f"Comparison complete: Spotify={summary['spotify_count']}, "
+                f"YouTube={summary['yt_count']}, "
+                f"OnlyInSpotify={summary['only_in_spotify_count']}, "
+                f"OnlyInYouTube={summary['only_in_yt_count']}"
+            )
+            self._eval_js(f"window.onCompareComplete({json.dumps(summary)});")
+            self._update_progress(100, "Comparison ready! Choose where to merge below.", completed=True, is_compare=True)
         except Exception as e:
-            err = f"Analysis error: {str(e)}"
+            err = f"Comparison failed: {e}"
             logger.error(err, exc_info=True)
-            self._update_progress(0, err, error=True, is_analysis=True)
+            self._update_progress(0, err, error=True)
+
+    def start_merge(self, target_platform: str, merge_mode: str, new_name: str, privacy: str):
+        """
+        Merges the two compared playlists.
+        target_platform: 'youtube' or 'spotify'
+        merge_mode: 'new' (default) or 'existing'
+        """
+        threading.Thread(
+            target=self._run_merge,
+            args=(target_platform, merge_mode, new_name, privacy),
+            daemon=True,
+        ).start()
+        return {"started": True}
+
+    def _run_merge(self, target_platform: str, merge_mode: str, new_name: str, privacy: str):
+        try:
+            if not self._last_comparison:
+                self._update_progress(0, "Please compare your two playlists first.", error=True)
+                return
+
+            if target_platform == "youtube":
+                self._merge_into_youtube(merge_mode, new_name, privacy)
+            elif target_platform == "spotify":
+                self._merge_into_spotify(merge_mode, new_name, privacy)
+            else:
+                self._update_progress(0, f"Unknown target platform: {target_platform}", error=True)
+        except Exception as e:
+            err = f"Merge failed: {e}"
+            logger.error(err, exc_info=True)
+            self._update_progress(0, err, error=True)
+
+    def _merge_into_youtube(self, merge_mode: str, new_name: str, privacy: str):
+        missing_from_yt = self._last_comparison["only_in_spotify"]
+        logger.info(f"Merging into YouTube ({merge_mode} mode). Resolving {len(missing_from_yt)} Spotify tracks...")
+
+        resolved_ids = []
+        total_resolve = len(missing_from_yt)
+        for idx, st in enumerate(missing_from_yt, 1):
+            self._update_progress(
+                int((idx / max(total_resolve, 1)) * 45),
+                f"Searching YouTube for missing track {idx}/{total_resolve}: {st['name']}",
+            )
+            vid = self.youtube.search_video_id(st["name"], st.get("artists", []))
+            if vid:
+                resolved_ids.append(vid)
+
+        if merge_mode == "existing":
+            target_id = self._yt_playlist_id
+            to_add = resolved_ids
+            if not to_add:
+                url = f"https://music.youtube.com/playlist?list={target_id}"
+                self._update_progress(100, "Your YouTube playlist already has all Spotify tracks!", completed=True, playlist_url=url)
+                return
+        else:
+            existing_yt_ids = [t["videoId"] for t in self._yt_tracks if t.get("videoId")]
+            to_add = existing_yt_ids + resolved_ids
+            if not to_add:
+                self._update_progress(0, "No tracks available to add.", error=True)
+                return
+            self._update_progress(50, f"Creating new YouTube playlist '{new_name}'...")
+            target_id = self.youtube.create_playlist(new_name or "Merged Playlist (Spotify + YT)", privacy=privacy)
+
+        def on_add_prog(curr, tot, msg):
+            pct = 50 + int((curr / max(tot, 1)) * 50)
+            self._update_progress(pct, msg)
+
+        self.youtube.add_tracks(target_id, to_add, progress_callback=on_add_prog)
+        url = f"https://music.youtube.com/playlist?list={target_id}"
+        logger.info(f"Merge into YouTube complete: {url}")
+        self._update_progress(100, f"Done! Added {len(to_add)} tracks to YouTube Music.", completed=True, playlist_url=url)
+
+    def _merge_into_spotify(self, merge_mode: str, new_name: str, privacy: str):
+        missing_from_sp = self._last_comparison["only_in_yt"]
+        logger.info(f"Merging into Spotify ({merge_mode} mode). Resolving {len(missing_from_sp)} YouTube tracks...")
+
+        resolved_uris = []
+        total_resolve = len(missing_from_sp)
+        for idx, yt in enumerate(missing_from_sp, 1):
+            title = yt.get("title", "")
+            artists = [a.get("name", "") for a in yt.get("artists", []) if a.get("name")]
+            self._update_progress(
+                int((idx / max(total_resolve, 1)) * 45),
+                f"Searching Spotify for missing track {idx}/{total_resolve}: {title}",
+            )
+            uri = self.spotify.search_track(title, artists)
+            if uri:
+                resolved_uris.append(uri)
+
+        if merge_mode == "existing":
+            if self._spotify_playlist_id == "liked":
+                self._update_progress(0, "Cannot add directly to Liked Songs; please choose 'Create a brand-new merged playlist'.", error=True)
+                return
+            target_id = self._spotify_playlist_id
+            to_add = resolved_uris
+            if not to_add:
+                url = f"https://open.spotify.com/playlist/{target_id}"
+                self._update_progress(100, "Your Spotify playlist already has all YouTube tracks!", completed=True, playlist_url=url)
+                return
+        else:
+            existing_sp_uris = [t["uri"] for t in self._spotify_tracks if t.get("uri")]
+            to_add = existing_sp_uris + resolved_uris
+            if not to_add:
+                self._update_progress(0, "No tracks available to add.", error=True)
+                return
+            self._update_progress(50, f"Creating new Spotify playlist '{new_name}'...")
+            is_public = (privacy.upper() == "PUBLIC")
+            target_id = self.spotify.create_playlist(new_name or "Merged Playlist (Spotify + YT)", public=is_public)
+
+        def on_add_prog(curr, tot, msg):
+            pct = 50 + int((curr / max(tot, 1)) * 50)
+            self._update_progress(pct, msg)
+
+        self.spotify.add_tracks(target_id, to_add, progress_callback=on_add_prog)
+        url = f"https://open.spotify.com/playlist/{target_id}"
+        logger.info(f"Merge into Spotify complete: {url}")
+        self._update_progress(100, f"Done! Added {len(to_add)} tracks to Spotify.", completed=True, playlist_url=url)
 
     def open_external_url(self, url: str):
-        """Opens any URL in the user's default browser."""
         logger.info(f"Opening URL: {url}")
         webbrowser.open(url)
         return {"status": "opened"}
 
     def get_logs(self):
-        """Returns in-memory logs for live display in the UI console."""
         return get_recent_logs()
 
     def copy_logs_to_clipboard(self):
-        """Copies all logs directly to the Windows clipboard via clip.exe."""
         try:
             logs = get_recent_logs()
             text = "\n".join([l["formatted"] for l in logs])
-            subprocess.run(["clip"], input=text.encode("utf-16le"), check=True)
+            _copy_to_windows_clipboard(text)
             logger.info(f"Copied {len(logs)} log entries to clipboard.")
             return {"success": True, "count": len(logs)}
         except Exception as e:
-            logger.error(f"Failed to copy logs to clipboard: {e}")
+            logger.error(f"Failed to copy logs: {e}")
             return {"success": False, "error": str(e)}
 
     def clear_logs(self):
-        """Clears the in-memory log buffer."""
         clear_logs()
-        logger.info("Cleared in-memory log buffer.")
+        logger.info("Cleared log buffer.")
         return {"status": "cleared"}
 
-    def start_sync(self, playlist_name: str, privacy: str):
-        """Initiates playlist upload in a background worker thread."""
-        threading.Thread(target=self._run_sync, args=(playlist_name, privacy), daemon=True).start()
-        return {"status": "sync_started"}
-
-    def _run_sync(self, playlist_name: str, privacy: str):
-        logger.info(f"Starting playlist sync for '{playlist_name}' (privacy: {privacy})...")
-        try:
-            if not os.path.exists(self.browser_json_path):
-                err = "Not authenticated. Please connect your YouTube account first."
-                logger.error(err)
-                self._update_progress(0, err, error=True)
-                return
-
-            yt = YTMusic(self.browser_json_path)
-
-            if not os.path.exists(self.tracks_json_path):
-                err = f"Tracks file not found at {self.tracks_json_path}"
-                logger.error(err)
-                self._update_progress(0, err, error=True)
-                return
-
-            with open(self.tracks_json_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-
-            tracks = data.get("final_ordered_tracks", [])
-            video_ids = [t["videoId"] for t in tracks if t.get("videoId")]
-
-            if not video_ids:
-                err = "No valid video IDs found to sync."
-                logger.error(err)
-                self._update_progress(0, err, error=True)
-                return
-
-            logger.info(f"Syncing {len(video_ids)} tracks to YouTube Music...")
-
-            def on_progress(curr, total, msg):
-                pct = int((curr / total) * 100) if total > 0 else 0
-                self._update_progress(pct, msg)
-
-            playlist_id = create_and_populate_playlist(
-                yt_client=yt,
-                playlist_name=playlist_name,
-                privacy=privacy,
-                video_ids=video_ids,
-                progress_callback=on_progress
-            )
-
-            playlist_url = f"https://music.youtube.com/playlist?list={playlist_id}"
-            logger.info(f"Playlist sync complete! URL: {playlist_url}")
-            self._update_progress(100, "Completed!", completed=True, playlist_url=playlist_url)
-
-        except Exception as e:
-            err = f"Sync failed: {str(e)}"
-            logger.error(err, exc_info=True)
-            self._update_progress(0, err, error=True)
-
-    def _update_progress(self, pct: int, status_text: str, completed: bool = False, error: bool = False, playlist_url: str = "", is_analysis: bool = False):
-        clean_text = status_text.replace("'", "\\'").replace('"', '\\"')
-        js = f"window.updateProgress({pct}, '{clean_text}', {str(completed).lower()}, {str(error).lower()}, '{playlist_url}', {str(is_analysis).lower()});"
+    def _eval_js(self, js: str):
         try:
             if self._window:
                 self._window.evaluate_js(js)
         except Exception as e:
             logger.debug(f"evaluate_js notice: {e}")
 
+    def _update_progress(self, pct: int, status_text: str, completed: bool = False, error: bool = False, playlist_url: str = "", is_compare: bool = False):
+        self._eval_js(
+            f"window.updateProgress({pct}, {json.dumps(status_text)}, "
+            f"{str(completed).lower()}, {str(error).lower()}, "
+            f"{json.dumps(playlist_url)}, {str(is_compare).lower()});"
+        )
+
+
 def main():
-    logger.info("=== Launching Spotify to YouTube Music Syncer ===")
+    logger.info("=== Launching Spotify <-> YouTube Music Merger ===")
     api = SyncAppApi()
     window = webview.create_window(
-        title="Spotify to YouTube Music Syncer",
+        title="Spotify <-> YouTube Music Merger",
         html=DASHBOARD_HTML,
         js_api=api,
-        width=780,
-        height=760,
-        min_size=(680, 620),
-        resizable=True
+        width=820,
+        height=820,
+        min_size=(700, 640),
+        resizable=True,
+        text_select=True,
     )
     api.set_window(window)
     webview.start(debug=False)
+
 
 if __name__ == "__main__":
     main()

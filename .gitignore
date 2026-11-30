@@ -12,6 +12,9 @@ env/
 browser.json
 headers.txt
 oauth.json
+oauth_config.json
+spotify_token.json
+youtube_token.json
 *.session
 .env
 
@@ -27,6 +30,7 @@ build/
 dist/
 *.spec
 *.exe
+*.zip
 
 # Application Logs
 logs/

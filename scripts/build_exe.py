@@ -5,63 +5,65 @@ import shutil
 
 DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+
 def build():
     os.chdir(DIR)
-    print(f"Building standalone executables in: {DIR}")
+    print(f"Building fast --onedir executable in: {DIR}")
 
-    # Remove stale spec file to ensure fresh configuration
+    # Remove old single-file exe in root if present
+    old_root_exe = os.path.join(DIR, "SpotifyToYTMusic.exe")
+    if os.path.exists(old_root_exe):
+        try:
+            os.remove(old_root_exe)
+        except Exception:
+            pass
+
+    # Remove stale spec file
     spec_path = os.path.join(DIR, "SpotifyToYTMusic.spec")
     if os.path.exists(spec_path):
         try:
             os.remove(spec_path)
-            print("Removed stale SpotifyToYTMusic.spec")
         except Exception:
             pass
 
-    # Build single-file executable with collected ytmusicapi data
     cmd = [
         sys.executable,
         "-m",
         "PyInstaller",
         "--name=SpotifyToYTMusic",
-        "--onefile",
+        "--onedir",
         "--windowed",
         "--add-data=src;src",
-        "--add-data=final_playlist_tracks.json;.",
         "--collect-data=ytmusicapi",
         "--hidden-import=webview",
         "--hidden-import=webview.platforms.winforms",
         "--hidden-import=webview.platforms.edgechromium",
         "--hidden-import=ytmusicapi",
-        "--hidden-import=ytmusicapi.auth",
-        "--hidden-import=browser_cookie3",
+        "--hidden-import=win32clipboard",
+        "--hidden-import=win32con",
         "--hidden-import=clr_loader",
         "--hidden-import=pythonnet",
         "--clean",
         "-y",
-        "app.py"
+        "app.py",
     ]
 
     print("Running command:", " ".join(cmd))
     res = subprocess.run(cmd)
 
     if res.returncode == 0:
-        dist_exe = os.path.join(DIR, "dist", "SpotifyToYTMusic.exe")
-        root_exe = os.path.join(DIR, "SpotifyToYTMusic.exe")
-        
-        # Copy to project root so the user can double-click it right in the main folder!
-        if os.path.exists(dist_exe):
-            shutil.copyfile(dist_exe, root_exe)
-            print(f"Copied standalone EXE directly to root: {root_exe}")
-
-        print("\n" + "="*50)
-        print(f"SUCCESS! Standalone single-file EXE is ready at:")
-        print(f"1. {root_exe}")
-        print(f"2. {dist_exe}")
-        print("="*50)
+        dist_dir = os.path.join(DIR, "dist", "SpotifyToYTMusic")
+        exe_path = os.path.join(dist_dir, "SpotifyToYTMusic.exe")
+        zip_base = os.path.join(DIR, "dist", "SpotifyToYTMusic-Windows")
+        shutil.make_archive(zip_base, "zip", dist_dir)
+        print("\n" + "=" * 55)
+        print(f"SUCCESS! Fast-launch EXE ready at:\n  {exe_path}")
+        print(f"Zipped release bundle ready at:\n  {zip_base}.zip")
+        print("=" * 55)
     else:
         print("\nBuild failed with exit code:", res.returncode)
         sys.exit(res.returncode)
+
 
 if __name__ == "__main__":
     build()
