@@ -26,6 +26,11 @@ spotify_tracks_to_add.csv
 build/
 dist/
 *.spec
+*.exe
+
+# Application Logs
+logs/
+*.log
 
 # IDE & OS files
 .vscode/

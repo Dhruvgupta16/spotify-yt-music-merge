@@ -1,0 +1,51 @@
+name: Build and Release Executable
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pyinstaller
+
+    - name: Build Executable
+      run: |
+        python scripts/build_exe.py
+
+    - name: Package Release ZIP
+      shell: pwsh
+      run: |
+        Compress-Archive -Path "dist/SpotifyToYTMusic/*" -DestinationPath "dist/SpotifyToYTMusic-Windows.zip"
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        name: Spotify to YouTube Music Syncer ${{ github.ref_name || inputs.version }}
+        files: dist/SpotifyToYTMusic-Windows.zip
+        draft: true
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
