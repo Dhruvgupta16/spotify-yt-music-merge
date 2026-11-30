@@ -1,0 +1,35 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Authentication & Sensitive Session Tokens (DO NOT COMMIT)
+browser.json
+headers.txt
+oauth.json
+*.session
+.env
+
+# Personal Data & Large Local Data Cache
+Liked_Songs.csv
+yt_tracks.json
+final_playlist_tracks.json
+merged_plan.json
+spotify_tracks_to_add.csv
+
+# Build & packaging artifacts
+build/
+dist/
+*.spec
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
