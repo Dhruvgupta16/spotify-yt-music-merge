@@ -150,13 +150,15 @@ def compare_playlists(
             continue
 
         # Look only at YouTube tracks that share at least one artist
-        candidate_items = set()
+        candidate_indices: Set[int] = set()
         for a in s_artists:
             for y_item in yt_by_artist.get(a, []):
-                if y_item[0] not in matched_yt_indices:
-                    candidate_items.add(y_item)
+                j = y_item[0]
+                if j not in matched_yt_indices:
+                    candidate_indices.add(j)
 
-        for j, yt, y_clean, y_artists in candidate_items:
+        for j in candidate_indices:
+            _, yt, y_clean, y_artists = yt_prep[j]
             if j in matched_yt_indices:
                 continue
             if s_clean in y_clean or y_clean in s_clean:
