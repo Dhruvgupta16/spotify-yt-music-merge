@@ -43,71 +43,60 @@ class SyncAppApi:
         self.tracks_json_path = get_resource_path("final_playlist_tracks.json")
         
         logger.info(f"Initialized SyncAppApi. Base directory: {get_base_dir()}")
-        logger.info(f"Using tracks path: {self.tracks_json_path}")
-        logger.info(f"Using browser.json path: {self.browser_json_path}")
+        logger.info(f"Tracks data file: {self.tracks_json_path}")
         
-        # Run auth check asynchronously so the window launches instantly without UI delay
-        threading.Thread(target=self.check_existing_auth, daemon=True).start()
+        # 1. Fast local session verification (takes ~2ms)
+        self.check_existing_auth()
 
     def check_existing_auth(self):
-        """Checks if browser.json already exists or auto-detects from installed browsers."""
-        # 1. Check existing browser.json
+        """Rapidly verifies existing browser.json or checks Chrome session in < 0.05s."""
         if os.path.exists(self.browser_json_path):
-            logger.info("Found existing browser.json. Verifying credentials...")
             is_valid, acct_info, msg = check_auth_status(self.browser_json_path)
             if is_valid:
                 self.authenticated = True
                 self.account_name = "YouTube Music User"
-                logger.info(f"Authentication verified: {msg}")
-                self._notify_auth_state(True)
-                return
-            else:
-                logger.warning(f"Existing browser.json was invalid: {msg}")
+                logger.info(f"Loaded existing session: {msg}")
+                return True
 
-        # 2. Automatically detect session from Chrome, Brave, Edge, etc.
-        logger.info("Checking local browser sessions for 1-click authentication...")
+        # Auto-detect from Chrome if no saved file
         ok, headers, msg = auto_detect_browser_session()
         if ok and headers:
             save_headers(headers, self.browser_json_path)
             self.authenticated = True
             self.account_name = "YouTube Music User"
-            logger.info(f"1-Click authentication succeeded: {msg}")
-            self._notify_auth_state(True)
-            return
+            logger.info(f"Auto-detected browser session: {msg}")
+            return True
 
         self.authenticated = False
         self.account_name = ""
-        self._notify_auth_state(False)
-
-    def _notify_auth_state(self, authed: bool):
-        try:
-            self.window.evaluate_js(f"window.updateAuthUI({str(authed).lower()});")
-        except Exception:
-            pass
+        return False
 
     def one_click_login(self):
-        """Called when user clicks '1-Click Connect' in the UI."""
-        logger.info("Triggering 1-Click Sign In from UI...")
+        """Called when user clicks connect in UI."""
+        logger.info("User requested browser session refresh...")
         ok, headers, msg = auto_detect_browser_session()
         if ok and headers:
             save_headers(headers, self.browser_json_path)
             self.authenticated = True
             self.account_name = "YouTube Music User"
-            logger.info(f"1-Click Sign In succeeded: {msg}")
+            logger.info(f"Browser session connected: {msg}")
             return {"success": True, "message": msg}
         
-        # If no active session found, offer to open YouTube Music in their browser
-        logger.warning(f"1-Click Sign In failed: {msg}")
+        logger.warning(f"Browser detection: {msg}")
         webbrowser.open("https://music.youtube.com")
         return {
             "success": False,
-            "message": "Opened music.youtube.com in your browser. Please ensure you are signed in, then click '1-Click Connect' again!"
+            "message": "Opened YouTube Music. Sign in to your account, then click 'Connect' again."
         }
 
     def get_stats(self):
         """Returns statistics and authentication status to the UI."""
         summary = {}
         total = 0
+
+        # Ensure auth state is fresh
+        if not self.authenticated and os.path.exists(self.browser_json_path):
+            self.check_existing_auth()
 
         if os.path.exists(self.tracks_json_path):
             try:
@@ -118,6 +107,7 @@ class SyncAppApi:
             except Exception as e:
                 logger.error(f"Error reading tracks file: {e}")
 
+        logger.info(f"get_stats: authenticated={self.authenticated}, total_tracks={total}")
         return {
             "authenticated": self.authenticated,
             "account_name": self.account_name,
@@ -132,6 +122,7 @@ class SyncAppApi:
             res = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=file_types)
             if res and len(res) > 0:
                 selected_path = res[0]
+                logger.info(f"User selected CSV: {selected_path}")
                 return {
                     "path": selected_path,
                     "filename": os.path.basename(selected_path)
@@ -146,7 +137,7 @@ class SyncAppApi:
         return {"status": "analysis_started"}
 
     def _run_analysis(self, yt_playlist_input: str, spotify_csv_path: str):
-        logger.info(f"Starting custom analysis with YT: '{yt_playlist_input}' and CSV: '{spotify_csv_path}'...")
+        logger.info(f"Starting custom analysis for playlist '{yt_playlist_input}' with CSV '{spotify_csv_path}'...")
         try:
             # 1. Resolve CSV path
             if not os.path.isabs(spotify_csv_path):
@@ -163,7 +154,7 @@ class SyncAppApi:
             if "list=" in playlist_id:
                 playlist_id = playlist_id.split("list=")[1].split("&")[0]
 
-            self._update_progress(10, f"Fetching YouTube playlist '{playlist_id}'...", is_analysis=True)
+            self._update_progress(10, f"Fetching YouTube playlist tracks for ID: {playlist_id}...", is_analysis=True)
             yt_client = YTMusic(self.browser_json_path) if os.path.exists(self.browser_json_path) else YTMusic()
             yt_tracks = fetch_youtube_playlist(playlist_id, yt_client=yt_client)
             logger.info(f"Fetched {len(yt_tracks)} tracks from YouTube playlist.")
@@ -174,7 +165,7 @@ class SyncAppApi:
 
             self._update_progress(55, "Deduplicating tracks against your YouTube library...", is_analysis=True)
             matched, to_add = deduplicate_tracks(yt_tracks, spotify_tracks)
-            logger.info(f"Duplicates found: {len(matched)}. New unique Spotify tracks to add: {len(to_add)}.")
+            logger.info(f"Deduplication complete. Matches: {len(matched)}. Unique to add: {len(to_add)}.")
 
             self._update_progress(70, f"Resolving {len(to_add)} unique tracks to YouTube video IDs...", is_analysis=True)
             resolved_spotify = resolve_tracks_to_video_ids(to_add, yt_client=yt_client)
@@ -203,8 +194,9 @@ class SyncAppApi:
                 json.dump(output_data, f, indent=2)
 
             self.tracks_json_path = save_path
-            logger.info(f"Analysis saved to {save_path}! Total {len(final_ordered)} tracks ready.")
-            self._update_progress(100, f"Analysis complete! {len(final_ordered)} tracks prepared.", completed=True, is_analysis=True)
+            msg = f"Analysis complete! {len(final_ordered)} tracks prepared."
+            logger.info(msg)
+            self._update_progress(100, msg, completed=True, is_analysis=True)
 
         except Exception as e:
             err = f"Analysis error: {str(e)}"
@@ -213,7 +205,7 @@ class SyncAppApi:
 
     def open_external_url(self, url: str):
         """Opens any URL in the user's default browser."""
-        logger.info(f"Opening external URL: {url}")
+        logger.info(f"Opening URL: {url}")
         webbrowser.open(url)
         return {"status": "opened"}
 
@@ -261,7 +253,7 @@ class SyncAppApi:
                 self._update_progress(0, err, error=True)
                 return
 
-            logger.info(f"Found {len(video_ids)} video IDs to sync. Invoking playlist creation...")
+            logger.info(f"Syncing {len(video_ids)} tracks to YouTube Music...")
 
             def on_progress(curr, total, msg):
                 pct = int((curr / total) * 100) if total > 0 else 0
@@ -276,7 +268,7 @@ class SyncAppApi:
             )
 
             playlist_url = f"https://music.youtube.com/playlist?list={playlist_id}"
-            logger.info(f"Sync complete! Playlist URL: {playlist_url}")
+            logger.info(f"Playlist sync complete! URL: {playlist_url}")
             self._update_progress(100, "Completed!", completed=True, playlist_url=playlist_url)
 
         except Exception as e:

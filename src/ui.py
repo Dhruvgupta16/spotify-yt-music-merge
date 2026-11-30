@@ -7,77 +7,76 @@ DASHBOARD_HTML = """
 <title>Spotify to YouTube Music Syncer</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  body { background: #0b0b10; color: #f0f0f5; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 20px 16px; }
-  .card { background: #151522; border: 1px solid #262638; border-radius: 16px; width: 100%; max-width: 740px; padding: 24px 28px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); }
+  body { background: #0c0c12; color: #f0f0f5; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 18px 16px; }
+  .card { background: #161624; border: 1px solid #28283c; border-radius: 16px; width: 100%; max-width: 740px; padding: 22px 26px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); }
   
-  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-  .header-left { display: flex; align-items: center; gap: 14px; }
-  .logo-box { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #1DB954 0%, #FF0000 100%); display: flex; align-items: center; justify-content: center; font-size: 22px; box-shadow: 0 4px 12px rgba(29, 185, 84, 0.25); }
-  h1 { font-size: 20px; font-weight: 700; color: #fff; letter-spacing: -0.3px; }
-  .subtitle { color: #8e8ea0; font-size: 12.5px; margin-top: 2px; }
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .header-left { display: flex; align-items: center; gap: 12px; }
+  .logo-box { width: 42px; height: 42px; border-radius: 10px; background: linear-gradient(135deg, #1DB954 0%, #FF0000 100%); display: flex; align-items: center; justify-content: center; font-size: 20px; box-shadow: 0 4px 12px rgba(29, 185, 84, 0.25); }
+  h1 { font-size: 19px; font-weight: 700; color: #fff; letter-spacing: -0.3px; }
+  .subtitle { color: #8e8ea0; font-size: 12px; margin-top: 2px; }
 
   /* Auth status header pill */
-  .auth-pill { display: flex; align-items: center; gap: 8px; background: #1c1c2b; border: 1px solid #2e2e42; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
-  .auth-pill:hover { border-color: #3e3e58; }
+  .auth-pill { display: flex; align-items: center; gap: 8px; background: #1d1d2e; border: 1px solid #32324a; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+  .auth-pill:hover { border-color: #484866; }
   .auth-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; }
   .auth-dot.connected { background: #34c759; box-shadow: 0 0 8px #34c759; }
 
   /* Tabs */
-  .tab-nav { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid #262638; padding-bottom: 10px; }
-  .tab-btn { background: transparent; border: none; color: #8e8ea0; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 8px; cursor: pointer; transition: all 0.2s; }
+  .tab-nav { display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid #262638; padding-bottom: 10px; }
+  .tab-btn { background: transparent; border: none; color: #8e8ea0; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 8px; cursor: pointer; transition: all 0.2s; }
   .tab-btn:hover { color: #fff; background: #1c1c2a; }
   .tab-btn.active { color: #fff; background: #222234; border: 1px solid #33334c; }
 
   /* Sections */
-  .section-box { background: #191928; border: 1px solid #2b2b3e; border-radius: 12px; padding: 18px; margin-bottom: 18px; }
-  .section-title { font-size: 13.5px; font-weight: 700; color: #fff; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .section-box { background: #1a1a2a; border: 1px solid #2b2b40; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .section-title { font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
 
   .form-group { margin-bottom: 14px; }
-  label { display: block; font-size: 11.5px; font-weight: 600; color: #9c9cb2; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
-  input, select { width: 100%; background: #13131e; border: 1px solid #2b2b3e; border-radius: 8px; padding: 10px 12px; color: #fff; font-size: 13.5px; outline: none; transition: border-color 0.2s; }
+  label { display: block; font-size: 11px; font-weight: 600; color: #9c9cb2; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px; }
+  input, select { width: 100%; background: #12121e; border: 1px solid #2c2c42; border-radius: 8px; padding: 9px 12px; color: #fff; font-size: 13px; outline: none; transition: border-color 0.2s; }
   input:focus, select:focus { border-color: #1DB954; }
 
   .file-picker-row { display: flex; gap: 10px; align-items: center; }
-  .file-name-display { flex: 1; background: #13131e; border: 1px solid #2b2b3e; border-radius: 8px; padding: 10px 12px; font-size: 13px; color: #aaa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-name-display { flex: 1; background: #12121e; border: 1px solid #2c2c42; border-radius: 8px; padding: 9px 12px; font-size: 12.5px; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
-  .stat-card { background: #1c1c2b; border: 1px solid #28283c; border-radius: 10px; padding: 12px 10px; text-align: center; }
-  .stat-val { font-size: 19px; font-weight: 700; color: #fff; }
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  .stat-card { background: #1c1c2d; border: 1px solid #2a2a40; border-radius: 10px; padding: 12px 10px; text-align: center; }
+  .stat-val { font-size: 18px; font-weight: 700; color: #fff; }
   .stat-val.highlight { color: #1DB954; }
   .stat-lbl { font-size: 10.5px; color: #8e8ea0; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
 
-  .btn { background: #1DB954; color: #fff; border: none; border-radius: 8px; padding: 10px 18px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+  .btn { background: #1DB954; color: #fff; border: none; border-radius: 8px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
   .btn:hover { background: #1aa34a; transform: translateY(-1px); }
   .btn-yt { background: #FF0000; }
   .btn-yt:hover { background: #cc0000; }
-  .btn-secondary { background: #272738; color: #ddd; border: 1px solid #38384e; }
+  .btn-secondary { background: #262638; color: #ddd; border: 1px solid #383850; }
   .btn-secondary:hover { background: #323248; color: #fff; }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 
-  .msg-banner { padding: 10px 14px; border-radius: 8px; font-size: 12px; margin-bottom: 16px; display: none; }
+  .msg-banner { padding: 9px 13px; border-radius: 8px; font-size: 12px; margin-bottom: 14px; display: none; }
   .msg-banner.error { background: rgba(255, 59, 48, 0.15); border: 1px solid rgba(255, 59, 48, 0.4); color: #ff6b60; }
   .msg-banner.success { background: rgba(52, 199, 89, 0.15); border: 1px solid rgba(52, 199, 89, 0.4); color: #34c759; }
 
-  .progress-wrap { margin-top: 16px; display: none; background: #191928; padding: 14px; border-radius: 10px; border: 1px solid #2c2c40; }
-  .progress-bar-bg { width: 100%; height: 8px; background: #262638; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .progress-wrap { margin-top: 14px; display: none; background: #191928; padding: 14px; border-radius: 10px; border: 1px solid #2c2c40; }
+  .progress-bar-bg { width: 100%; height: 7px; background: #262638; border-radius: 4px; overflow: hidden; margin-top: 7px; }
   .progress-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #1DB954, #FF0000); transition: width 0.3s; }
-  .status-text { font-size: 12px; color: #a0a0b2; margin-top: 6px; font-weight: 500; }
+  .status-text { font-size: 11.5px; color: #a0a0b2; margin-top: 6px; font-weight: 500; }
 
-  .success-box { margin-top: 16px; padding: 16px; background: rgba(52, 199, 89, 0.12); border: 1px solid rgba(52, 199, 89, 0.4); border-radius: 10px; display: none; }
-  .success-title { font-weight: 700; color: #34c759; margin-bottom: 6px; font-size: 14.5px; }
+  .success-box { margin-top: 14px; padding: 14px; background: rgba(52, 199, 89, 0.12); border: 1px solid rgba(52, 199, 89, 0.4); border-radius: 10px; display: none; }
+  .success-title { font-weight: 700; color: #34c759; margin-bottom: 5px; font-size: 14px; }
 
-  /* Logs Drawer */
-  .logs-section { margin-top: 20px; border-top: 1px solid #222234; padding-top: 14px; }
-  .logs-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; }
+  /* Live Logs Section (Always Open & Prominent) */
+  .logs-section { margin-top: 18px; border-top: 1px solid #222236; padding-top: 12px; }
+  .logs-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   .logs-title { font-size: 11.5px; font-weight: 700; color: #8e8ea0; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px; }
-  .logs-title:hover { color: #fff; }
-  .logs-console { background: #0c0c12; border: 1px solid #1f1f2e; border-radius: 8px; padding: 10px; margin-top: 10px; height: 130px; overflow-y: auto; font-family: "Consolas", monospace; font-size: 11px; line-height: 1.4; display: none; }
+  .logs-console { background: #09090f; border: 1px solid #202030; border-radius: 8px; padding: 10px 12px; height: 120px; overflow-y: auto; font-family: "Consolas", monospace; font-size: 11px; line-height: 1.45; }
   .log-line { margin-bottom: 3px; word-break: break-all; }
   .log-time { color: #666; }
   .log-INFO { color: #88c0d0; }
   .log-WARNING { color: #ebcb8b; }
   .log-ERROR { color: #bf616a; font-weight: bold; }
-  .log-actions { display: flex; gap: 8px; margin-top: 6px; display: none; justify-content: flex-end; }
+  .log-actions { display: flex; gap: 8px; margin-top: 6px; justify-content: flex-end; }
 </style>
 </head>
 <body>
@@ -101,7 +100,7 @@ DASHBOARD_HTML = """
 
     <!-- Tab Navigation -->
     <div class="tab-nav">
-      <button class="tab-btn active" id="tab-btn-sync" onclick="switchTab('sync')">⚡ Sync to YouTube Music</button>
+      <button class="tab-btn active" id="tab-btn-sync" onclick="switchTab('sync')">⚡ Sync Playlist to YouTube</button>
       <button class="tab-btn" id="tab-btn-custom" onclick="switchTab('custom')">🔄 Import Custom Playlist & CSV</button>
     </div>
 
@@ -140,7 +139,7 @@ DASHBOARD_HTML = """
             <option value="PUBLIC">Public</option>
           </select>
         </div>
-        <button class="btn" id="btn-sync" style="width: 100%; justify-content: center; padding: 13px; font-size: 14px;" onclick="startSync()">
+        <button class="btn" id="btn-sync" style="width: 100%; justify-content: center; padding: 12px; font-size: 14px;" onclick="startSync()">
           ⚡ Build & Sync Merged Playlist
         </button>
       </div>
@@ -155,19 +154,19 @@ DASHBOARD_HTML = """
           <input type="text" id="custom-yt-input" placeholder="e.g. https://music.youtube.com/playlist?list=PL... or PL..." value="https://music.youtube.com/playlist?list=PL0hR5c7V9z1xUeAwe3pZf6T5iN1rC7eQ4">
         </div>
 
-        <div class="section-title" style="margin-top: 18px;">Step 2: Choose Your Spotify Liked Songs CSV</div>
+        <div class="section-title" style="margin-top: 16px;">Step 2: Choose Your Spotify Liked Songs CSV</div>
         <div class="form-group">
           <label>Spotify Liked Songs File (CSV format)</label>
           <div class="file-picker-row">
             <div class="file-name-display" id="csv-display">Liked_Songs.csv</div>
             <button class="btn btn-secondary" onclick="pickSpotifyCSV()">📁 Browse CSV...</button>
           </div>
-          <div style="font-size: 11.5px; color: #777; margin-top: 5px;">
-            Export your Spotify liked songs with 1 click using <a href="https://exportify.net" target="_blank" style="color: #1DB954; text-decoration: none;">Exportify.net</a> (free & open source).
+          <div style="font-size: 11px; color: #777; margin-top: 4px;">
+            Export Spotify liked songs via <a href="https://exportify.net" target="_blank" style="color: #1DB954; text-decoration: none;">Exportify.net</a>.
           </div>
         </div>
 
-        <button class="btn btn-secondary" id="btn-analyze" style="width: 100%; justify-content: center; padding: 12px; margin-top: 10px;" onclick="startAnalysis()">
+        <button class="btn btn-secondary" id="btn-analyze" style="width: 100%; justify-content: center; padding: 11px; margin-top: 8px;" onclick="startAnalysis()">
           🔍 Analyze, Deduplicate & Prepare Tracks
         </button>
       </div>
@@ -188,33 +187,52 @@ DASHBOARD_HTML = """
     <!-- Success Box -->
     <div class="success-box" id="success-box">
       <div class="success-title">🎉 Playlist Created Successfully!</div>
-      <p style="font-size:12.5px; color:#c4c4d4; margin-bottom:12px;" id="success-desc">All tracks have been uploaded in priority sequence to YouTube Music.</p>
-      <a href="#" target="_blank" class="btn btn-yt" id="final-link" style="padding:9px 16px; font-size:13px;">Open on YouTube Music ↗</a>
+      <p style="font-size:12px; color:#c4c4d4; margin-bottom:10px;" id="success-desc">All tracks have been uploaded in priority sequence to YouTube Music.</p>
+      <a href="#" target="_blank" class="btn btn-yt" id="final-link" style="padding:8px 16px; font-size:12.5px;">Open on YouTube Music ↗</a>
     </div>
 
-    <!-- Real-Time Logs Section -->
+    <!-- Real-Time Logs Console (Always Open) -->
     <div class="logs-section">
-      <div class="logs-header" onclick="toggleLogs()">
-        <span class="logs-title">📋 <span id="log-toggle-label">Show Live Logs</span></span>
-        <span style="font-size:11px; color:#777;" id="log-count">0 entries</span>
+      <div class="logs-header">
+        <span class="logs-title">📋 Live Application Logs</span>
+        <div class="log-actions" style="margin-top:0;">
+          <span style="font-size:11px; color:#666; margin-right:8px;" id="log-count">0 entries</span>
+          <button class="btn btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="copyLogs()">Copy</button>
+          <button class="btn btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="clearLogsUI()">Clear</button>
+        </div>
       </div>
       <div class="logs-console" id="logs-console"></div>
-      <div class="log-actions" id="log-actions">
-        <button class="btn btn-secondary" style="padding: 4px 10px; font-size: 11px;" onclick="copyLogs()">📋 Copy Logs</button>
-        <button class="btn btn-secondary" style="padding: 4px 10px; font-size: 11px;" onclick="clearLogsUI()">Clear</button>
-      </div>
     </div>
   </div>
 
   <script>
     let isAuthed = false;
-    let logsVisible = false;
-    let logPollTimer = null;
     let selectedCsvPath = "Liked_Songs.csv";
 
+    // Globally expose updateAuthUI so Python can invoke it anytime via evaluate_js
+    window.updateAuthUI = function(authed) {
+      isAuthed = authed;
+      const dot = document.getElementById('auth-dot');
+      const text = document.getElementById('auth-pill-text');
+      const syncBtn = document.getElementById('btn-sync');
+
+      if (authed) {
+        dot.className = 'auth-dot connected';
+        text.innerText = 'Connected (YouTube)';
+        syncBtn.disabled = false;
+        hideBanner();
+      } else {
+        dot.className = 'auth-dot';
+        text.innerText = '1-Click Connect';
+        syncBtn.disabled = true;
+      }
+    };
+
     window.addEventListener('pywebviewready', function() {
+      appendLocalLog('INFO', 'UI', 'Application window loaded. Checking session...');
       refreshStats();
-      startLogPolling();
+      fetchLogs();
+      setInterval(fetchLogs, 1500);
     });
 
     function showBanner(text, isError) {
@@ -237,8 +255,7 @@ DASHBOARD_HTML = """
 
     function refreshStats() {
       pywebview.api.get_stats().then(data => {
-        isAuthed = data.authenticated;
-        updateAuthUI(isAuthed);
+        window.updateAuthUI(data.authenticated);
         if (data.summary) {
           if (data.summary.original_yt_count !== undefined) document.getElementById('val-yt').innerText = data.summary.original_yt_count.toLocaleString();
           if (data.summary.spotify_liked_count !== undefined) document.getElementById('val-spotify').innerText = data.summary.spotify_liked_count.toLocaleString();
@@ -248,30 +265,14 @@ DASHBOARD_HTML = """
           document.getElementById('val-total').innerText = data.total.toLocaleString();
           const syncBtn = document.getElementById('btn-sync');
           syncBtn.innerText = `⚡ Build & Sync Merged Playlist (${data.total.toLocaleString()} Tracks)`;
-          syncBtn.disabled = !isAuthed || data.total === 0;
+          syncBtn.disabled = !data.authenticated || data.total === 0;
         }
       });
     }
 
-    function updateAuthUI(authed) {
-      const dot = document.getElementById('auth-dot');
-      const text = document.getElementById('auth-pill-text');
-      const syncBtn = document.getElementById('btn-sync');
-
-      if (authed) {
-        dot.className = 'auth-dot connected';
-        text.innerText = 'Connected (YouTube)';
-        syncBtn.disabled = false;
-      } else {
-        dot.className = 'auth-dot';
-        text.innerText = '1-Click Connect';
-        syncBtn.disabled = true;
-      }
-    }
-
     function trigger1ClickLogin() {
       const text = document.getElementById('auth-pill-text');
-      text.innerText = 'Detecting...';
+      text.innerText = 'Connecting...';
       showBanner('Detecting your browser YouTube session...', false);
 
       pywebview.api.one_click_login().then(res => {
@@ -280,11 +281,11 @@ DASHBOARD_HTML = """
           refreshStats();
         } else {
           showBanner(res.message, true);
-          updateAuthUI(false);
+          window.updateAuthUI(false);
         }
       }).catch(err => {
         showBanner('Error: ' + err, true);
-        updateAuthUI(false);
+        window.updateAuthUI(false);
       });
     }
 
@@ -351,26 +352,21 @@ DASHBOARD_HTML = """
       }
     };
 
-    function toggleLogs() {
-      logsVisible = !logsVisible;
-      document.getElementById('logs-console').style.display = logsVisible ? 'block' : 'none';
-      document.getElementById('log-actions').style.display = logsVisible ? 'flex' : 'none';
-      document.getElementById('log-toggle-label').innerText = logsVisible ? 'Hide Live Logs' : 'Show Live Logs';
-      if (logsVisible) fetchLogs();
-    }
-
-    function startLogPolling() {
-      if (logPollTimer) clearInterval(logPollTimer);
-      logPollTimer = setInterval(() => {
-        if (logsVisible) fetchLogs();
-      }, 1500);
+    function appendLocalLog(level, module, message) {
+      const consoleEl = document.getElementById('logs-console');
+      const time = new Date().toTimeString().split(' ')[0];
+      const div = document.createElement('div');
+      div.className = 'log-line';
+      div.innerHTML = `<span class="log-time">[${time}]</span> <span class="log-${level}">[${level}]</span> [${module}] ${escapeHtml(message)}`;
+      consoleEl.appendChild(div);
+      consoleEl.scrollTop = consoleEl.scrollHeight;
     }
 
     function fetchLogs() {
       pywebview.api.get_logs().then(logs => {
+        if (!logs) return;
         const consoleEl = document.getElementById('logs-console');
         document.getElementById('log-count').innerText = logs.length + ' entries';
-        if (!logsVisible) return;
 
         const atBottom = consoleEl.scrollHeight - consoleEl.scrollTop <= consoleEl.clientHeight + 40;
         consoleEl.innerHTML = logs.map(l => 

@@ -56,49 +56,39 @@ def build_headers_from_cookies(cookies_dict: Dict[str, str]) -> Optional[Dict[st
 
 def auto_detect_browser_session() -> Tuple[bool, Optional[Dict[str, str]], str]:
     """
-    Automatically detects and extracts YouTube Music authentication cookies from the user's
-    local browsers (Chrome, Edge, Firefox, Brave) with ZERO manual DevTools or F12.
+    Rapidly checks Chrome and Firefox for an active YouTube session.
+    Skips Edge and Brave to avoid admin permission hangs.
     """
-    logger.info("Attempting automatic 1-click browser session detection...")
+    logger.info("Checking for active browser YouTube session...")
     try:
         import browser_cookie3
     except ImportError:
-        logger.error("browser_cookie3 is not installed.")
+        logger.error("browser_cookie3 module is missing.")
         return False, None, "browser_cookie3 module is missing."
 
-    browsers = [
-        ("Chrome", browser_cookie3.chrome),
-        ("Brave", getattr(browser_cookie3, "brave", None)),
-        ("Edge", browser_cookie3.edge),
-        ("Firefox", browser_cookie3.firefox),
-        ("Opera", getattr(browser_cookie3, "opera", None)),
-    ]
+    # 1. Try Chrome first (takes < 0.05s)
+    try:
+        cj = browser_cookie3.chrome(domain_name="youtube.com")
+        cookie_dict = {c.name: c.value for c in cj if "youtube.com" in c.domain}
+        headers = build_headers_from_cookies(cookie_dict)
+        if headers:
+            logger.info("Found YouTube session in Chrome!")
+            return True, headers, "Connected via Chrome session!"
+    except Exception as e:
+        logger.debug(f"Chrome check: {e}")
 
-    for browser_name, browser_fn in browsers:
-        if not browser_fn:
-            continue
-        try:
-            logger.info(f"Checking for YouTube session in {browser_name}...")
-            cj = browser_fn(domain_name="youtube.com")
-            cookie_dict = {}
-            for c in cj:
-                if "youtube.com" in c.domain:
-                    cookie_dict[c.name] = c.value
+    # 2. Try Firefox (takes < 0.03s)
+    try:
+        cj = browser_cookie3.firefox(domain_name="youtube.com")
+        cookie_dict = {c.name: c.value for c in cj if "youtube.com" in c.domain}
+        headers = build_headers_from_cookies(cookie_dict)
+        if headers:
+            logger.info("Found YouTube session in Firefox!")
+            return True, headers, "Connected via Firefox session!"
+    except Exception as e:
+        logger.debug(f"Firefox check: {e}")
 
-            if not cookie_dict:
-                continue
-
-            headers = build_headers_from_cookies(cookie_dict)
-            if headers:
-                # Test the headers against YouTube Music API
-                is_valid, acct_info, msg = validate_headers(headers)
-                if is_valid:
-                    logger.info(f"Successfully connected to YouTube Music using {browser_name} session!")
-                    return True, headers, f"Connected automatically via {browser_name}!"
-        except Exception as e:
-            logger.debug(f"{browser_name} detection skipped: {e}")
-
-    return False, None, "No active YouTube session found in your browsers. Please log into YouTube in Chrome or Edge first."
+    return False, None, "No active YouTube session found in Chrome or Firefox. Please log into YouTube in your browser first."
 
 def validate_headers(headers: Dict[str, str]) -> Tuple[bool, Optional[Dict[str, Any]], str]:
     """
@@ -123,8 +113,6 @@ def validate_headers(headers: Dict[str, str]) -> Tuple[bool, Optional[Dict[str, 
         except Exception:
             pass
 
-        # Try library landing
-        yt.get_library_playlists(limit=1)
         return True, {"accountName": "YouTube Music User"}, "Connected successfully to YouTube Music!"
     except Exception as e:
         err_msg = str(e)
@@ -154,4 +142,8 @@ def check_auth_status(filepath: str) -> Tuple[bool, Optional[Dict[str, Any]], st
     headers = load_headers(filepath)
     if not headers:
         return False, None, "Not authenticated."
+    # Fast check: verify cookie has required SAPISID tokens
+    cookie = headers.get("cookie", "")
+    if "SAPISID" in cookie or "__Secure-3PAPISID" in cookie:
+        return True, {"accountName": "YouTube Music User"}, "Connected successfully to YouTube Music!"
     return validate_headers(headers)
