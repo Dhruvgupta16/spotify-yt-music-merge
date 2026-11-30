@@ -56,13 +56,44 @@ def build():
         exe_path = os.path.join(dist_dir, "SpotifyToYTMusic.exe")
         zip_base = os.path.join(DIR, "dist", "SpotifyToYTMusic-Windows")
         shutil.make_archive(zip_base, "zip", dist_dir)
+        build_root_launcher(DIR)
         print("\n" + "=" * 55)
-        print(f"SUCCESS! Fast-launch EXE ready at:\n  {exe_path}")
+        print(f"SUCCESS! Fast-launch EXE ready at:\n  {os.path.join(DIR, 'SpotifyToYTMusic.exe')}")
+        print(f"Core app folder:\n  {exe_path}")
         print(f"Zipped release bundle ready at:\n  {zip_base}.zip")
         print("=" * 55)
     else:
         print("\nBuild failed with exit code:", res.returncode)
         sys.exit(res.returncode)
+
+
+def build_root_launcher(root_dir: str) -> None:
+    """Compiles a tiny native .exe launcher in the root folder pointing to dist/SpotifyToYTMusic/SpotifyToYTMusic.exe."""
+    csc = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+    if not os.path.exists(csc):
+        return
+    cs_code = """using System;
+using System.Diagnostics;
+using System.IO;
+
+class Launcher {
+    static void Main() {
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string target = Path.Combine(baseDir, "dist", "SpotifyToYTMusic", "SpotifyToYTMusic.exe");
+        if (!File.Exists(target)) return;
+        ProcessStartInfo psi = new ProcessStartInfo(target);
+        psi.WorkingDirectory = baseDir;
+        psi.UseShellExecute = false;
+        Process.Start(psi);
+    }
+}
+"""
+    cs_path = os.path.join(root_dir, "build", "Launcher.cs")
+    os.makedirs(os.path.dirname(cs_path), exist_ok=True)
+    with open(cs_path, "w", encoding="utf-8") as f:
+        f.write(cs_code)
+    out_exe = os.path.join(root_dir, "SpotifyToYTMusic.exe")
+    subprocess.run([csc, "/nologo", "/target:winexe", f"/out:{out_exe}", cs_path], check=False)
 
 
 if __name__ == "__main__":
