@@ -6,8 +6,9 @@ from collections import deque
 from datetime import datetime
 
 # Maximum recent logs to retain in memory for GUI display
-MAX_MEMORY_LOGS = 250
+MAX_MEMORY_LOGS = 300
 _recent_logs = deque(maxlen=MAX_MEMORY_LOGS)
+
 
 class MemoryLogHandler(logging.Handler):
     """Stores the latest log messages in an in-memory queue for the UI."""
@@ -24,15 +25,32 @@ class MemoryLogHandler(logging.Handler):
         except Exception:
             self.handleError(record)
 
+
+class SafeStreamHandler(logging.StreamHandler):
+    """Stream handler that safely handles Unicode on Windows consoles without charmap crashes."""
+    def emit(self, record):
+        try:
+            super().emit(record)
+        except (UnicodeEncodeError, OSError):
+            try:
+                msg = self.format(record)
+                safe_msg = msg.encode("ascii", "replace").decode("ascii")
+                self.stream.write(safe_msg + self.terminator)
+                self.flush()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+
 def setup_logger(log_dir=None, log_level=logging.INFO):
     """
     Sets up a centralized logger that outputs to:
-    1. Rotating log file in <log_dir>/app.log
-    2. Console (sys.stdout)
+    1. Rotating log file in <log_dir>/app.log (UTF-8 encoded)
+    2. Safe console stream
     3. In-memory buffer for GUI polling
     """
     if log_dir is None:
-        # Determine based on current working directory or executable location
         if getattr(sys, 'frozen', False):
             base_dir = os.path.dirname(sys.executable)
         else:
@@ -45,26 +63,31 @@ def setup_logger(log_dir=None, log_level=logging.INFO):
     logger = logging.getLogger("spotify_yt_syncer")
     logger.setLevel(log_level)
 
-    # Avoid adding duplicate handlers if setup_logger is called multiple times
     if not logger.handlers:
         formatter = logging.Formatter(
             "[%(asctime)s] [%(levelname)s] [%(module)s:%(lineno)d]: %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S"
         )
 
-        # File handler (5 MB per file, max 3 backups)
+        # File handler (5 MB per file, max 3 backups, UTF-8 encoded with fallback)
         file_handler = RotatingFileHandler(
-            log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
+            log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8", errors="replace"
         )
         file_handler.setLevel(log_level)
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)
 
-        # Console handler
-        console_handler = logging.StreamHandler(sys.stdout)
-        console_handler.setLevel(log_level)
-        console_handler.setFormatter(formatter)
-        logger.addHandler(console_handler)
+        # Console handler with safe encoding
+        if sys.stdout:
+            try:
+                if hasattr(sys.stdout, "reconfigure"):
+                    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+            console_handler = SafeStreamHandler(sys.stdout)
+            console_handler.setLevel(log_level)
+            console_handler.setFormatter(formatter)
+            logger.addHandler(console_handler)
 
         # Memory handler for UI
         mem_handler = MemoryLogHandler()
@@ -74,6 +97,7 @@ def setup_logger(log_dir=None, log_level=logging.INFO):
 
     return logger
 
+
 def get_logger():
     """Gets the existing logger or initializes it."""
     logger = logging.getLogger("spotify_yt_syncer")
@@ -81,12 +105,14 @@ def get_logger():
         return setup_logger()
     return logger
 
+
 def get_recent_logs(limit: int = 150):
-    """Returns a list of the recent log entries in chronological order."""
+    """Returns a list of recent formatted log entries."""
     logs = list(_recent_logs)
     if limit and len(logs) > limit:
         logs = logs[-limit:]
     return [item.get("formatted", str(item)) if isinstance(item, dict) else str(item) for item in logs]
+
 
 def clear_logs():
     """Clears in-memory logs."""

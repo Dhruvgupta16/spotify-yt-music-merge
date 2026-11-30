@@ -515,119 +515,178 @@ class SyncAppApi:
             logger.info(f"=== Starting Non-Destructive Merge: direction={direction}, mode={mode} ===")
 
             # ---------------------------------------------------------
-            # Merge missing songs INTO YouTube Music
+            # 1. Merge missing songs INTO YouTube Music (or Master YouTube)
             # ---------------------------------------------------------
-            if direction in ("to_youtube", "both_ways"):
+            if direction in ("to_youtube", "master_youtube", "both_ways"):
                 if not self.youtube.is_authenticated():
-                    raise RuntimeError("Please sign in to YouTube Music before merging tracks into YouTube.")
+                    raise RuntimeError("Please sign in to YouTube Music before creating or modifying YouTube playlists.")
 
-                missing_in_yt = self._last_comparison["only_in_spotify"]
+                missing_in_yt = self._last_comparison.get("only_in_spotify", [])
                 if selected_indices is not None and direction == "to_youtube":
                     missing_in_yt = [missing_in_yt[i] for i in selected_indices if i < len(missing_in_yt)]
 
-                if not missing_in_yt:
-                    logger.info("No missing tracks to add to YouTube Music.")
-                else:
+                resolved_new_vids = []
+                if missing_in_yt:
                     logger.info(f"Resolving {len(missing_in_yt)} songs to YouTube Music video IDs...")
-                    self._notify_progress(10, 100, f"Searching YouTube for {len(missing_in_yt)} songs...")
+                    self._notify_progress(10, 100, f"Searching YouTube for {len(missing_in_yt)} missing songs...")
 
-                    video_ids = []
                     for idx, t in enumerate(missing_in_yt, 1):
                         title = t.get("name", "")
                         artists = t.get("artists", [])
                         vid = self.youtube.search_video_id(title, artists)
                         if vid:
-                            video_ids.append(vid)
+                            resolved_new_vids.append(vid)
                             logger.info(f"[{idx}/{len(missing_in_yt)}] Found YouTube match for: {title}")
                         else:
                             logger.warning(f"[{idx}/{len(missing_in_yt)}] No YouTube match found for: {title}")
 
                         pct = int(10 + (idx / len(missing_in_yt)) * 40)
                         self._notify_progress(pct, 100, f"Found match for {idx}/{len(missing_in_yt)} songs...")
+                else:
+                    logger.info("No missing tracks to search for YouTube Music.")
 
-                    if not video_ids:
-                        raise RuntimeError("Could not find matching YouTube videos for any of the missing tracks.")
+                # If Master Playlist mode: combine all existing YouTube tracks + newly resolved missing tracks
+                if direction == "master_youtube":
+                    existing_vids = [t.get("videoId") for t in (self._yt_tracks or []) if t.get("videoId")]
+                    logger.info(f"Master playlist: combining {len(existing_vids)} existing YouTube tracks with {len(resolved_new_vids)} resolved missing tracks.")
 
-                    target_pid = self._yt_playlist_id
-                    if mode == "new":
-                        pl_title = new_name.strip() or "Merged Playlist"
-                        self._notify_progress(55, 100, f"Creating new YouTube Music playlist '{pl_title}'...")
-                        target_pid = self.youtube.create_playlist(pl_title)
+                    seen_vids = set()
+                    final_vids = []
+                    for v in (existing_vids + resolved_new_vids):
+                        if v and v not in seen_vids:
+                            seen_vids.add(v)
+                            final_vids.append(v)
 
-                    self._notify_progress(60, 100, f"Adding {len(video_ids)} tracks to YouTube Music...")
+                    if not final_vids:
+                        raise RuntimeError("No tracks available to build YouTube Master Playlist.")
+
+                    pl_title = new_name.strip() or "Master Merged Playlist"
+                    self._notify_progress(55, 100, f"Creating Master YouTube Music playlist '{pl_title}'...")
+                    target_pid = self.youtube.create_playlist(pl_title, description="Complete Master Merged Playlist combining Spotify and YouTube Music")
+
+                    self._notify_progress(60, 100, f"Adding {len(final_vids)} total tracks to Master YouTube Music playlist...")
                     added = self.youtube.add_tracks(
                         target_pid,
-                        video_ids,
+                        final_vids,
                         progress_callback=lambda cur, tot, msg: self._notify_progress(
                             int(60 + (cur / tot) * 35), 100, msg
                         )
                     )
-                    logger.info(f"Successfully added {added} songs to YouTube Music playlist ({target_pid})!")
+                    logger.info(f"Successfully created Master YouTube playlist '{pl_title}' ({target_pid}) with {added} songs!")
+
+                else:
+                    # Standard to_youtube or both_ways: only append missing
+                    if not resolved_new_vids:
+                        logger.info("No new tracks to add to YouTube Music.")
+                    else:
+                        target_pid = self._yt_playlist_id
+                        if mode == "new":
+                            pl_title = new_name.strip() or "Merged Playlist"
+                            self._notify_progress(55, 100, f"Creating new YouTube Music playlist '{pl_title}'...")
+                            target_pid = self.youtube.create_playlist(pl_title)
+
+                        self._notify_progress(60, 100, f"Adding {len(resolved_new_vids)} tracks to YouTube Music...")
+                        added = self.youtube.add_tracks(
+                            target_pid,
+                            resolved_new_vids,
+                            progress_callback=lambda cur, tot, msg: self._notify_progress(
+                                int(60 + (cur / tot) * 35), 100, msg
+                            )
+                        )
+                        logger.info(f"Successfully added {added} songs to YouTube Music playlist ({target_pid})!")
 
             # ---------------------------------------------------------
-            # Merge missing songs INTO Spotify
+            # 2. Merge missing songs INTO Spotify (or Master Spotify)
             # ---------------------------------------------------------
-            if direction in ("to_spotify", "both_ways"):
+            if direction in ("to_spotify", "master_spotify", "both_ways"):
                 if not self.spotify.is_authenticated():
-                    raise RuntimeError("Please sign in to Spotify before merging tracks into Spotify.")
+                    raise RuntimeError("Please sign in to Spotify before modifying or creating Spotify playlists.")
 
-                missing_in_sp = self._last_comparison["only_in_yt"]
+                missing_in_sp = self._last_comparison.get("only_in_yt", [])
                 if selected_indices is not None and direction == "to_spotify":
                     missing_in_sp = [missing_in_sp[i] for i in selected_indices if i < len(missing_in_sp)]
 
-                if not missing_in_sp:
-                    logger.info("No missing tracks to add to Spotify.")
-                else:
+                resolved_sp_uris = []
+                if missing_in_sp:
                     logger.info(f"Searching Spotify for {len(missing_in_sp)} missing tracks...")
                     self._notify_progress(10, 100, f"Searching Spotify for {len(missing_in_sp)} songs...")
 
-                    sp_uris = []
                     for idx, t in enumerate(missing_in_sp, 1):
                         title = t.get("title", "")
                         artists = [a.get("name", "") for a in t.get("artists", [])]
                         uri = self.spotify.search_track(title, artists)
                         if uri:
-                            sp_uris.append(uri)
+                            resolved_sp_uris.append(uri)
                             logger.info(f"[{idx}/{len(missing_in_sp)}] Found Spotify match for: {title}")
                         else:
                             logger.warning(f"[{idx}/{len(missing_in_sp)}] No Spotify match found for: {title}")
 
                         pct = int(10 + (idx / len(missing_in_sp)) * 40)
                         self._notify_progress(pct, 100, f"Found Spotify match for {idx}/{len(missing_in_sp)} songs...")
+                else:
+                    logger.info("No missing tracks to search for Spotify.")
 
-                    if not sp_uris:
-                        raise RuntimeError("Could not find matching tracks on Spotify for the missing songs.")
+                # Master Spotify mode
+                if direction == "master_spotify":
+                    existing_uris = [t.get("uri") for t in (self._spotify_tracks or []) if t.get("uri")]
+                    seen_uris = set()
+                    final_uris = []
+                    for u in (existing_uris + resolved_sp_uris):
+                        if u and u not in seen_uris:
+                            seen_uris.add(u)
+                            final_uris.append(u)
 
-                    target_pid = self._spotify_playlist_id
-                    if mode == "new":
-                        pl_title = new_name.strip() or "Merged Playlist"
-                        self._notify_progress(55, 100, f"Creating new Spotify playlist '{pl_title}'...")
-                        target_pid = self.spotify.create_playlist(pl_title)
+                    if not final_uris:
+                        raise RuntimeError("No tracks available to build Spotify Master Playlist.")
 
-                    self._notify_progress(60, 100, f"Adding {len(sp_uris)} tracks to Spotify playlist...")
+                    pl_title = new_name.strip() or "Master Merged Playlist"
+                    self._notify_progress(55, 100, f"Creating Master Spotify playlist '{pl_title}'...")
+                    target_pid = self.spotify.create_playlist(pl_title, description="Complete Master Merged Playlist combining Spotify and YouTube Music")
+
+                    self._notify_progress(60, 100, f"Adding {len(final_uris)} tracks to Master Spotify playlist...")
                     added = self.spotify.add_tracks(
                         target_pid,
-                        sp_uris,
+                        final_uris,
                         progress_callback=lambda cur, tot, msg: self._notify_progress(
                             int(60 + (cur / tot) * 35), 100, msg
                         )
                     )
-                    logger.info(f"Successfully added {added} songs to Spotify playlist ({target_pid})!")
+                    logger.info(f"Successfully created Master Spotify playlist '{pl_title}' ({target_pid}) with {added} songs!")
+
+                else:
+                    if not resolved_sp_uris:
+                        logger.info("No new tracks to add to Spotify.")
+                    else:
+                        target_pid = self._spotify_playlist_id
+                        if mode == "new":
+                            pl_title = new_name.strip() or "Merged Playlist"
+                            self._notify_progress(55, 100, f"Creating new Spotify playlist '{pl_title}'...")
+                            target_pid = self.spotify.create_playlist(pl_title)
+
+                        self._notify_progress(60, 100, f"Adding {len(resolved_sp_uris)} tracks to Spotify playlist...")
+                        added = self.spotify.add_tracks(
+                            target_pid,
+                            resolved_sp_uris,
+                            progress_callback=lambda cur, tot, msg: self._notify_progress(
+                                int(60 + (cur / tot) * 35), 100, msg
+                            )
+                        )
+                        logger.info(f"Successfully added {added} songs to Spotify playlist ({target_pid})!")
 
             self._notify_progress(100, 100, "Merge completed successfully!")
             if self._window:
                 self._window.evaluate_js("window.onMergeSuccess('Playlists merged successfully!')")
 
         except Exception as e:
-            logger.error(f"Merge operation failed: {e}")
+            logger.error(f"Merge operation failed: {e}", exc_info=True)
             if self._window:
-                err_msg = str(e).replace("'", "\\'")
-                self._window.evaluate_js(f"window.onMergeError('{err_msg}')")
+                err_msg = json.dumps(str(e))
+                self._window.evaluate_js(f"window.onMergeError({err_msg})")
 
     def _notify_progress(self, percent: int, total: int, status_text: str):
         if self._window:
-            safe_text = status_text.replace("'", "\\'")
-            self._window.evaluate_js(f"window.onProgressUpdate({percent}, {total}, '{safe_text}')")
+            safe_text = json.dumps(str(status_text))
+            self._window.evaluate_js(f"window.onProgressUpdate({percent}, {total}, {safe_text})")
 
     # -------------------------------------------------------------
     # Logging & System Actions
@@ -637,6 +696,10 @@ class SyncAppApi:
 
     def clear_all_logs(self):
         clear_logs()
+        return {"status": "ok"}
+
+    def copy_single_log(self, text: str) -> Dict[str, Any]:
+        _copy_to_windows_clipboard(text)
         return {"status": "ok"}
 
     def copy_logs(self):

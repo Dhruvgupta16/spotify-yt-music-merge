@@ -1,114 +1,128 @@
 import re
 import time
-from typing import List, Dict, Any, Tuple, Optional
+from typing import List, Dict, Any, Tuple, Optional, Set
+from difflib import SequenceMatcher
 from ytmusicapi import YTMusic
+from src.logger import get_logger
+
+logger = get_logger()
+
 
 def clean_title(text: str) -> str:
     """
     Normalizes a song title by removing metadata brackets, features, and non-alphanumeric chars.
+    Handles (with ...), (feat ...), [official ...], and remaster tags.
     """
     if not text:
         return ""
     text = text.lower()
-    text = re.sub(r"\((?:official\s*(?:video|audio|music\s*video|lyric\s*video|visualizer|hd)?|lyrics?|audio|visualizer|hd|4k)\)", "", text)
-    text = re.sub(r"\[(?:official\s*(?:video|audio|music\s*video|lyric\s*video|visualizer|hd)?|lyrics?|audio|visualizer|hd|4k)\]", "", text)
-    text = re.sub(r"\(feat\.?[^\)]*\)", "", text)
-    text = re.sub(r"\[feat\.?[^\]]*\]", "", text)
-    text = re.sub(r"\bft\.?[^,\(\)\[\]]+", "", text)
-    text = re.sub(r"\bfeat\.?[^,\(\)\[\]]+", "", text)
-    text = re.sub(r"\((?:remastered|deluxe|bonus|anniversary|live)[^\)]*\)", "", text)
-    text = re.sub(r"\[(?:remastered|deluxe|bonus|anniversary|live)[^\]]*\]", "", text)
-    text = re.sub(r"-\s*(?:remastered|deluxe|live).*", "", text)
-    text = re.sub(r"\b(?:video|mv|ost)\b", "", text)
+
+    # Strip (with ...), (feat ...), (featuring ...), (prod. by ...), [with ...]
+    text = re.sub(r"[\(\[](?:with|feat\.?|featuring|prod\.?\s*by)[^\)\]]*[\)\]]", "", text)
+
+    # Strip (official ...), [official ...], lyrics, audio, visualizer, video
+    text = re.sub(
+        r"[\(\[](?:official\s*(?:video|audio|music\s*video|lyric\s*video|visualizer|hd)?|lyrics?|audio|visualizer|hd|4k|mv|ost)[\)\]]",
+        "",
+        text
+    )
+
+    # Strip (remastered ...), [remastered ...], - remastered
+    text = re.sub(
+        r"[\(\[](?:remastered|remaster|deluxe|bonus|anniversary|live|radio\s*edit|slowed|reverb)[^\)\]]*[\)\]]",
+        "",
+        text
+    )
+    text = re.sub(r"-\s*(?:remastered|remaster|deluxe|live|radio\s*edit).*", "", text)
+    text = re.sub(r"\b(?:video|mv|ost|audio)\b", "", text)
+
+    # Non-alphanumeric to spaces
     text = re.sub(r"[^\w\s]", " ", text)
     return " ".join(text.split())
+
+
+def extract_artists_set(raw_artists: Any) -> Set[str]:
+    """Extracts a set of normalized artist names from strings, lists, or dicts."""
+    if not raw_artists:
+        return set()
+
+    names = []
+    if isinstance(raw_artists, list):
+        for a in raw_artists:
+            if isinstance(a, dict):
+                names.append(a.get("name", ""))
+            else:
+                names.append(str(a))
+    elif isinstance(raw_artists, str):
+        names.append(raw_artists)
+
+    res = set()
+    for n in names:
+        # Split on commas, &, x, feat., with, slashes, semicolons
+        parts = re.split(r",|\s*&\s*|\s*;\s*|\s*/\s*|\s+feat\.?\s+|\s+with\s+|\s+x\s+", n, flags=re.IGNORECASE)
+        for p in parts:
+            cleaned = clean_title(p)
+            if cleaned and len(cleaned) > 1:
+                res.add(cleaned)
+    return res
+
+
+def is_track_match(t1_name: str, t1_artists: Any, t2_name: str, t2_artists: Any) -> bool:
+    """
+    Determines if two tracks from different services refer to the same song.
+    Handles variations like 'STAY (with Justin Bieber)' vs 'STAY'.
+    """
+    c1 = clean_title(t1_name)
+    c2 = clean_title(t2_name)
+    if not c1 or not c2:
+        return False
+
+    a1 = extract_artists_set(t1_artists)
+    a2 = extract_artists_set(t2_artists)
+    common_artists = a1.intersection(a2)
+
+    # 1. Exact clean title match
+    if c1 == c2:
+        # If artists match, or neither has artists, or title is distinct enough (>= 4 chars)
+        if common_artists or not a1 or not a2 or len(c1) >= 4:
+            return True
+
+    # 2. Substring or fuzzy title match when primary artists overlap
+    if common_artists:
+        if c1 in c2 or c2 in c1:
+            return True
+        if SequenceMatcher(None, c1, c2).ratio() >= 0.80:
+            return True
+
+    return False
+
 
 def deduplicate_tracks(yt_tracks: List[Dict[str, Any]], spotify_tracks: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Compares Spotify tracks against YouTube tracks.
-    Returns (matched_duplicates, new_spotify_tracks).
+    Returns (matched_in_both, missing_in_yt).
     """
-    yt_title_set = set()
-    yt_pair_set = set()
-
-    for t in yt_tracks:
-        title_norm = clean_title(t.get("title", ""))
-        if title_norm:
-            yt_title_set.add(title_norm)
-            for a in t.get("artists", []):
-                a_norm = clean_title(a.get("name", ""))
-                if a_norm:
-                    yt_pair_set.add((title_norm, a_norm))
-
     matched = []
-    to_add = []
-    seen_in_to_add = set()
+    missing_in_yt = []
 
     for st in spotify_tracks:
-        s_title_norm = clean_title(st.get("name", ""))
-        s_artists_norm = [clean_title(a) for a in st.get("artists", []) if clean_title(a)]
+        s_title = st.get("name", "")
+        s_artists = st.get("artists", [])
 
-        is_match = False
-        for a_norm in s_artists_norm:
-            if (s_title_norm, a_norm) in yt_pair_set:
-                is_match = True
+        found = False
+        for yt in yt_tracks:
+            y_title = yt.get("title", "")
+            y_artists = yt.get("artists", [])
+            if is_track_match(s_title, s_artists, y_title, y_artists):
+                found = True
                 break
 
-        if not is_match and s_title_norm and s_title_norm in yt_title_set and len(s_title_norm) > 4:
-            is_match = True
-
-        if is_match:
+        if found:
             matched.append(st)
         else:
-            key = (s_title_norm, tuple(s_artists_norm))
-            if key not in seen_in_to_add:
-                seen_in_to_add.add(key)
-                to_add.append(st)
+            missing_in_yt.append(st)
 
-    return matched, to_add
-
-def resolve_tracks_to_video_ids(tracks_to_resolve: List[Dict[str, Any]], yt_client: Optional[YTMusic] = None, progress_cb=None) -> List[Dict[str, Any]]:
-    """
-    Searches YouTube Music for matching video IDs for new tracks.
-    """
-    if yt_client is None:
-        yt_client = YTMusic()
-
-    resolved = []
-    for idx, track in enumerate(tracks_to_resolve, 1):
-        name = track.get("name", "")
-        artists = track.get("artists", [])
-        query = f"{name} {' '.join(artists[:2])}".strip()
-
-        video_id = None
-        matched_title = name
-
-        try:
-            results = yt_client.search(query, filter="songs")
-            if not results:
-                results = yt_client.search(query)
-
-            if results:
-                first = results[0]
-                video_id = first.get("videoId")
-                matched_title = first.get("title", name)
-        except Exception:
-            time.sleep(1)
-
-        if video_id:
-            resolved.append({
-                "videoId": video_id,
-                "title": matched_title,
-                "artists": artists,
-                "source": "spotify"
-            })
-
-        if progress_cb:
-            progress_cb(idx, len(tracks_to_resolve), name)
-
-        time.sleep(0.1)
-
-    return resolved
+    return matched, missing_in_yt
 
 
 def compare_playlists(
@@ -117,41 +131,31 @@ def compare_playlists(
 ) -> Dict[str, Any]:
     """
     Bidirectionally compares a Spotify playlist and a YouTube Music playlist.
-    Returns counts and lists of tracks missing from each side.
+    Uses smart normalization so titles with '(with Justin Bieber)' correctly match.
     """
-    _, only_in_spotify = deduplicate_tracks(yt_tracks, spotify_tracks)
+    matched_both, only_in_spotify = deduplicate_tracks(yt_tracks, spotify_tracks)
 
     # Now find tracks in YT that are missing from Spotify
-    sp_title_set = set()
-    sp_pair_set = set()
-    for st in spotify_tracks:
-        t_norm = clean_title(st.get("name", ""))
-        if t_norm:
-            sp_title_set.add(t_norm)
-            for a in st.get("artists", []):
-                a_norm = clean_title(a)
-                if a_norm:
-                    sp_pair_set.add((t_norm, a_norm))
-
     only_in_yt = []
-    seen_yt = set()
     for yt in yt_tracks:
-        y_title_norm = clean_title(yt.get("title", ""))
-        y_artists_norm = [clean_title(a.get("name", "")) for a in yt.get("artists", []) if clean_title(a.get("name", ""))]
+        y_title = yt.get("title", "")
+        y_artists = yt.get("artists", [])
 
-        is_match = any((y_title_norm, a) in sp_pair_set for a in y_artists_norm)
-        if not is_match and y_title_norm and y_title_norm in sp_title_set and len(y_title_norm) > 4:
-            is_match = True
+        found = False
+        for st in spotify_tracks:
+            s_title = st.get("name", "")
+            s_artists = st.get("artists", [])
+            if is_track_match(s_title, s_artists, y_title, y_artists):
+                found = True
+                break
 
-        if not is_match:
-            key = (y_title_norm, tuple(y_artists_norm))
-            if key not in seen_yt:
-                seen_yt.add(key)
-                only_in_yt.append(yt)
+        if not found:
+            only_in_yt.append(yt)
 
     return {
         "spotify_count": len(spotify_tracks),
         "yt_count": len(yt_tracks),
+        "both_count": len(matched_both),
         "only_in_spotify": only_in_spotify,
         "only_in_yt": only_in_yt,
     }

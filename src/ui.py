@@ -175,9 +175,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
     .logs-console {
       background: #08080f; border: 1px solid #1f1f33; border-radius: 8px;
-      padding: 10px 12px; height: 130px; overflow-y: auto; font-family: Consolas, monospace;
-      font-size: 11px; line-height: 1.5; color: #94a3b8; white-space: pre-wrap; word-break: break-all;
-      user-select: text; cursor: text;
+      padding: 6px 8px; height: 145px; overflow-y: auto; font-family: Consolas, monospace;
+      font-size: 11px; line-height: 1.45; color: #94a3b8;
+    }
+    .log-item {
+      display: flex; align-items: baseline; justify-content: space-between;
+      padding: 3px 6px; border-radius: 4px; margin-bottom: 2px;
+      cursor: pointer; transition: background 0.12s ease;
+      user-select: text; -webkit-user-select: text;
+    }
+    .log-item:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .log-item.info { color: #94a3b8; }
+    .log-item.warning { color: #fbbf24; }
+    .log-item.error { color: #f87171; background: rgba(239, 68, 68, 0.12); }
+    .log-item-text {
+      flex: 1; word-break: break-all; margin-right: 8px;
+      user-select: text; -webkit-user-select: text;
+    }
+    .log-item-action {
+      opacity: 0; font-size: 10px; color: #38bdf8; white-space: nowrap;
+      user-select: none; transition: opacity 0.15s ease;
+    }
+    .log-item:hover .log-item-action {
+      opacity: 1;
     }
 
     /* Modal for Browsing Songs */
@@ -188,7 +210,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
     .modal-content {
       background: #161626; border: 1px solid #2e2e48; border-radius: 14px;
-      width: 100%; max-width: 680px; max-height: 80vh; display: flex; flex-direction: column;
+      width: 100%; max-width: 720px; max-height: 84vh; display: flex; flex-direction: column;
       box-shadow: 0 10px 30px rgba(0,0,0,0.5);
     }
     .modal-head {
@@ -346,10 +368,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       
       <div class="two-col" style="margin-bottom:14px;">
         <div class="form-group">
-          <label>Merge Direction</label>
-          <select id="merge-direction">
-            <option value="to_youtube">Add Missing Songs Into YouTube Music</option>
-            <option value="to_spotify">Add Missing Songs Into Spotify</option>
+          <label>Merge Action</label>
+          <select id="merge-direction" onchange="onMergeDirectionChange()">
+            <option value="to_youtube">Add Missing Songs into YouTube Music</option>
+            <option value="master_youtube">★ Create Master Merged Playlist on YouTube Music (All Songs Combined)</option>
+            <option value="to_spotify">Add Missing Songs into Spotify</option>
+            <option value="master_spotify">★ Create Master Merged Playlist on Spotify (All Songs Combined)</option>
             <option value="both_ways">Sync Both Ways (Make Both Identical)</option>
           </select>
         </div>
@@ -385,7 +409,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span style="font-weight:700; color:#f1f5f9;">📋 Live Activity Logs</span>
         <div style="display:flex; gap:8px; align-items:center;">
           <span style="font-size:11px; color:#666;" id="log-count">0 entries</span>
-          <button class="btn btn-secondary btn-sm" onclick="copyLogs()">📋 Copy Logs</button>
+          <button class="btn btn-secondary btn-sm" onclick="copyLogs()">📋 Copy All Logs</button>
           <button class="btn btn-secondary btn-sm" onclick="clearLogsUI()">🗑 Clear</button>
         </div>
       </div>
@@ -401,8 +425,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button class="modal-close" onclick="closeBrowseModal()">✕</button>
       </div>
       <div class="modal-body">
-        <div style="margin-bottom:10px; font-size:12px; color:#94a3b8;" id="browse-modal-summary"></div>
-        <div class="table-container" style="max-height:50vh;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px; flex-wrap:wrap;">
+          <input type="text" id="browse-search" placeholder="🔍 Search by song title or artist..." oninput="renderBrowseSongs()" style="flex:1; min-width:220px; padding:7px 10px; font-size:12px; background:#0e0e18; border:1px solid #2e2e48; border-radius:6px; color:#fff;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <label style="font-size:11px; color:#94a3b8; margin:0; text-transform:none;">Sort by:</label>
+            <select id="browse-sort" onchange="renderBrowseSongs()" style="padding:6px 10px; font-size:11px; background:#0e0e18; border:1px solid #2e2e48; border-radius:6px; color:#cbd5e1; cursor:pointer;">
+              <option value="original">Original Order (As Fetched)</option>
+              <option value="reverse">Reverse Order (Newest First)</option>
+              <option value="title_asc">Title (A → Z)</option>
+              <option value="title_desc">Title (Z → A)</option>
+              <option value="artist_asc">Artist (A → Z)</option>
+              <option value="artist_desc">Artist (Z → A)</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-bottom:8px; font-size:11px; color:#94a3b8; display:flex; justify-content:space-between;" id="browse-modal-summary"></div>
+        <div class="table-container" style="max-height:52vh;">
           <table>
             <thead><tr><th>#</th><th>Song Title</th><th>Artist</th></tr></thead>
             <tbody id="browse-modal-tbody"></tbody>
@@ -497,18 +535,74 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
     }
 
+    let currentBrowseSongs = [];
+
     function openBrowseModal(title, count, tracks) {
       document.getElementById('browse-modal-title').innerText = title;
-      document.getElementById('browse-modal-summary').innerText = `Total tracks detected: ${count} songs`;
-      const tbody = document.getElementById('browse-modal-tbody');
-      tbody.innerHTML = tracks.map((t, i) =>
-        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.name)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
-      ).join('');
+      currentBrowseSongs = tracks || [];
+      document.getElementById('browse-search').value = '';
+      document.getElementById('browse-sort').value = 'original';
+      renderBrowseSongs();
       document.getElementById('browse-modal').style.display = 'flex';
+    }
+
+    function renderBrowseSongs() {
+      const q = (document.getElementById('browse-search').value || '').trim().toLowerCase();
+      const sort = document.getElementById('browse-sort').value;
+      
+      let filtered = currentBrowseSongs.map((t, idx) => ({ ...t, _orig_idx: idx + 1 }));
+
+      if (q) {
+        filtered = filtered.filter(t => 
+          (t.name || '').toLowerCase().includes(q) || 
+          (t.artist || '').toLowerCase().includes(q)
+        );
+      }
+
+      if (sort === 'reverse') {
+        filtered.reverse();
+      } else if (sort === 'title_asc') {
+        filtered.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      } else if (sort === 'title_desc') {
+        filtered.sort((a, b) => (b.name || '').localeCompare(a.name || ''));
+      } else if (sort === 'artist_asc') {
+        filtered.sort((a, b) => (a.artist || '').localeCompare(b.artist || ''));
+      } else if (sort === 'artist_desc') {
+        filtered.sort((a, b) => (b.artist || '').localeCompare(a.artist || ''));
+      }
+
+      document.getElementById('browse-modal-summary').innerHTML = 
+        `<span>Showing <strong>${filtered.length}</strong> of ${currentBrowseSongs.length} tracks</span>` +
+        (q ? `<span>Filtered by: "<em>${escapeHtml(q)}</em>"</span>` : '');
+
+      const tbody = document.getElementById('browse-modal-tbody');
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#666; padding:18px;">No songs match your search filter.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((t, i) =>
+        `<tr><td>${t._orig_idx}</td><td><strong>${escapeHtml(t.name)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
+      ).join('');
     }
 
     function closeBrowseModal() {
       document.getElementById('browse-modal').style.display = 'none';
+    }
+
+    function onMergeDirectionChange() {
+      const dir = document.getElementById('merge-direction').value;
+      const nameInput = document.getElementById('new-pl-name');
+      const modeSelect = document.getElementById('merge-mode');
+      if (dir === 'master_youtube') {
+        nameInput.value = 'YouTube Music Master Playlist';
+        modeSelect.value = 'new';
+        toggleNewPlaylistFields();
+      } else if (dir === 'master_spotify') {
+        nameInput.value = 'Spotify Master Playlist';
+        modeSelect.value = 'new';
+        toggleNewPlaylistFields();
+      }
     }
 
     function loginYouTube() {
@@ -624,21 +718,54 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       showBanner('Merge failed: ' + err, true);
     };
 
+    let lastLogCount = 0;
     function fetchLogs() {
       pywebview.api.get_logs().then(logs => {
         const c = document.getElementById('logs-console');
-        const shouldScroll = (c.scrollTop + c.clientHeight >= c.scrollHeight - 30);
-        c.innerText = logs.join('\\n');
         document.getElementById('log-count').innerText = logs.length + ' entries';
-        if (shouldScroll) {
+        if (logs.length === lastLogCount) return;
+        lastLogCount = logs.length;
+
+        const isAtBottom = (c.scrollTop + c.clientHeight >= c.scrollHeight - 35);
+        c.innerHTML = logs.map(l => {
+          let lvl = 'info';
+          if (l.includes('[ERROR]')) lvl = 'error';
+          else if (l.includes('[WARNING]')) lvl = 'warning';
+          return `<div class="log-item ${lvl}" onclick="copyLogLine(this, event)" title="Click to copy this log line">` +
+                 `<span class="log-item-text">${escapeHtml(l)}</span>` +
+                 `<span class="log-item-action">Copy</span>` +
+                 `</div>`;
+        }).join('');
+
+        if (isAtBottom) {
           c.scrollTop = c.scrollHeight;
         }
       });
     }
 
+    function copyLogLine(el, e) {
+      const textEl = el.querySelector('.log-item-text');
+      const text = textEl ? textEl.innerText : el.innerText;
+      const act = el.querySelector('.log-item-action');
+      navigator.clipboard.writeText(text).catch(() => {});
+      if (window.pywebview && pywebview.api && pywebview.api.copy_single_log) {
+        pywebview.api.copy_single_log(text);
+      }
+      if (act) {
+        act.innerText = '✓ Copied';
+        act.style.color = '#10b981';
+        act.style.opacity = '1';
+        setTimeout(() => {
+          act.innerText = 'Copy';
+          act.style.color = '#38bdf8';
+          act.style.opacity = '';
+        }, 1500);
+      }
+    }
+
     function copyLogs() {
       pywebview.api.copy_logs().then(res => {
-        showBanner('Copied ' + res.count + ' log entries to clipboard!', false);
+        showBanner('Copied all ' + res.count + ' log entries to clipboard!', false);
       });
     }
 

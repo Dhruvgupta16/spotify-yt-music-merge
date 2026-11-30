@@ -28,7 +28,9 @@ class YouTubeClient:
         if self._yt_client is None:
             if os.path.exists(self.auth_file):
                 try:
-                    self._yt_client = YTMusic(self.auth_file)
+                    with open(self.auth_file, "r", encoding="utf-8") as f:
+                        auth_data = json.load(f)
+                    self._yt_client = YTMusic(auth=auth_data)
                 except Exception as e:
                     logger.warning(f"Failed to initialize YTMusic with {self.auth_file}: {e}")
                     self._yt_client = YTMusic()
@@ -196,18 +198,29 @@ class YouTubeClient:
                 raise RuntimeError(f"Could not load YouTube playlist '{pid}'. Please check that the link is correct and set to Public or Unlisted.")
 
     def search_video_id(self, title: str, artists: List[str]) -> Optional[str]:
-        """Searches YouTube Music for matching song video ID."""
+        """Searches YouTube Music for matching song video ID with safe error handling."""
         yt = self._get_yt()
         artist_str = artists[0] if artists else ""
         query = f"{title} {artist_str}".strip()
         try:
             results = yt.search(query, filter="songs", limit=3)
-            if not results:
-                results = yt.search(query, limit=3)
             if results:
-                return results[0].get("videoId")
+                for r in results:
+                    if r.get("videoId"):
+                        return r["videoId"]
+
+            # Fallback search without filter, safely catching parsing discrepancies
+            try:
+                results = yt.search(query, limit=3)
+                if results:
+                    for r in results:
+                        if r.get("videoId"):
+                            return r["videoId"]
+            except Exception:
+                pass
         except Exception as e:
-            logger.warning(f"YouTube search error for '{query}': {e}")
+            err_short = str(e)[:120].replace('\n', ' ')
+            logger.warning(f"YouTube search error for '{title}': {err_short}")
         return None
 
     def create_playlist(self, name: str, description: str = "") -> str:
