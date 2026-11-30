@@ -5,8 +5,8 @@ from logging.handlers import RotatingFileHandler
 from collections import deque
 from datetime import datetime
 
-# Maximum recent logs to retain in memory for GUI display
-MAX_MEMORY_LOGS = 300
+# Maximum recent logs to retain in memory for GUI display (up to 10,000 entries)
+MAX_MEMORY_LOGS = 10000
 _recent_logs = deque(maxlen=MAX_MEMORY_LOGS)
 
 
@@ -106,7 +106,7 @@ def get_logger():
     return logger
 
 
-def get_recent_logs(limit: int = 150):
+def get_recent_logs(limit: int = 10000):
     """Returns a list of recent formatted log entries."""
     logs = list(_recent_logs)
     if limit and len(logs) > limit:

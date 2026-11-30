@@ -513,6 +513,12 @@ class SyncAppApi:
 
         try:
             logger.info(f"=== Starting Non-Destructive Merge: direction={direction}, mode={mode} ===")
+            self._notify_progress(0, 100, "Starting merge process...")
+            unresolved_tracks: List[Dict[str, Any]] = []
+            final_pl_title = ""
+            final_target_pid = ""
+            final_total_tracks = 0
+            total_added = 0
 
             # ---------------------------------------------------------
             # 1. Merge missing songs INTO YouTube Music (or Master YouTube)
@@ -539,6 +545,11 @@ class SyncAppApi:
                             resolved_new_vids.append(vid)
                             logger.info(f"{prefix}[{idx}/{len(missing_in_yt)}] Found YouTube match for: {title}")
                         else:
+                            unresolved_tracks.append({
+                                "title": title,
+                                "artists": ", ".join(artists) if isinstance(artists, list) else str(artists),
+                                "platform": "YouTube Music"
+                            })
                             logger.warning(f"{prefix}[{idx}/{len(missing_in_yt)}] No YouTube match found for: {title}")
 
                         pct = int(5 + (idx / len(missing_in_yt)) * 45)
@@ -562,9 +573,19 @@ class SyncAppApi:
                     if not final_vids:
                         raise RuntimeError("No tracks available to build YouTube Master Playlist.")
 
-                    pl_title = new_name.strip() or "Master Merged Playlist"
+                    final_total_tracks = len(final_vids)
+                    raw_name = new_name.strip()
+                    if not raw_name or raw_name == "Master Merged Playlist":
+                        pl_title = f"Master Merged Playlist ({len(final_vids)} Songs)"
+                    elif not re.search(r"\(\d+\s*songs?\)", raw_name, re.IGNORECASE):
+                        pl_title = f"{raw_name} ({len(final_vids)} Songs)"
+                    else:
+                        pl_title = raw_name
+
+                    final_pl_title = pl_title
                     self._notify_progress(55, 100, f"[Step 2/2] Creating Master YouTube Music playlist '{pl_title}'...")
                     target_pid = self.youtube.create_playlist(pl_title, description="Complete Master Merged Playlist combining Spotify and YouTube Music")
+                    final_target_pid = target_pid
 
                     self._notify_progress(60, 100, f"[Step 2/2] Adding all {len(final_vids)} combined tracks to Master YouTube Music playlist...")
                     added = self.youtube.add_tracks(
@@ -574,6 +595,7 @@ class SyncAppApi:
                             int(60 + (cur / tot) * 38), 100, f"[Step 2/2] Added {cur}/{tot} tracks to Master YouTube playlist..."
                         )
                     )
+                    total_added += added
                     logger.info(f"Successfully created Master YouTube playlist '{pl_title}' ({target_pid}) with {added} songs!")
 
                 else:
@@ -587,6 +609,8 @@ class SyncAppApi:
                             self._notify_progress(55, 100, f"Creating new YouTube Music playlist '{pl_title}'...")
                             target_pid = self.youtube.create_playlist(pl_title)
 
+                        final_target_pid = target_pid
+                        final_total_tracks = len(resolved_new_vids)
                         self._notify_progress(60, 100, f"Adding {len(resolved_new_vids)} tracks to YouTube Music...")
                         added = self.youtube.add_tracks(
                             target_pid,
@@ -595,6 +619,7 @@ class SyncAppApi:
                                 int(60 + (cur / tot) * 35), 100, msg
                             )
                         )
+                        total_added += added
                         logger.info(f"Successfully added {added} songs to YouTube Music playlist ({target_pid})!")
 
             # ---------------------------------------------------------
@@ -615,12 +640,17 @@ class SyncAppApi:
 
                     for idx, t in enumerate(missing_in_sp, 1):
                         title = t.get("title", "")
-                        artists = [a.get("name", "") for a in t.get("artists", [])]
+                        artists = [a.get("name", "") if isinstance(a, dict) else str(a) for a in t.get("artists", [])]
                         uri = self.spotify.search_track(title, artists)
                         if uri:
                             resolved_sp_uris.append(uri)
                             logger.info(f"[{idx}/{len(missing_in_sp)}] Found Spotify match for: {title}")
                         else:
+                            unresolved_tracks.append({
+                                "title": title,
+                                "artists": ", ".join(artists),
+                                "platform": "Spotify"
+                            })
                             logger.warning(f"[{idx}/{len(missing_in_sp)}] No Spotify match found for: {title}")
 
                         pct = int(10 + (idx / len(missing_in_sp)) * 40)
@@ -641,9 +671,19 @@ class SyncAppApi:
                     if not final_uris:
                         raise RuntimeError("No tracks available to build Spotify Master Playlist.")
 
-                    pl_title = new_name.strip() or "Master Merged Playlist"
+                    final_total_tracks = len(final_uris)
+                    raw_name = new_name.strip()
+                    if not raw_name or raw_name == "Master Merged Playlist":
+                        pl_title = f"Master Merged Playlist ({len(final_uris)} Songs)"
+                    elif not re.search(r"\(\d+\s*songs?\)", raw_name, re.IGNORECASE):
+                        pl_title = f"{raw_name} ({len(final_uris)} Songs)"
+                    else:
+                        pl_title = raw_name
+
+                    final_pl_title = pl_title
                     self._notify_progress(55, 100, f"Creating Master Spotify playlist '{pl_title}'...")
                     target_pid = self.spotify.create_playlist(pl_title, description="Complete Master Merged Playlist combining Spotify and YouTube Music")
+                    final_target_pid = target_pid
 
                     self._notify_progress(60, 100, f"Adding {len(final_uris)} tracks to Master Spotify playlist...")
                     added = self.spotify.add_tracks(
@@ -653,6 +693,7 @@ class SyncAppApi:
                             int(60 + (cur / tot) * 35), 100, msg
                         )
                     )
+                    total_added += added
                     logger.info(f"Successfully created Master Spotify playlist '{pl_title}' ({target_pid}) with {added} songs!")
 
                 else:
@@ -665,6 +706,8 @@ class SyncAppApi:
                             self._notify_progress(55, 100, f"Creating new Spotify playlist '{pl_title}'...")
                             target_pid = self.spotify.create_playlist(pl_title)
 
+                        final_target_pid = target_pid
+                        final_total_tracks = len(resolved_sp_uris)
                         self._notify_progress(60, 100, f"Adding {len(resolved_sp_uris)} tracks to Spotify playlist...")
                         added = self.spotify.add_tracks(
                             target_pid,
@@ -673,11 +716,23 @@ class SyncAppApi:
                                 int(60 + (cur / tot) * 35), 100, msg
                             )
                         )
+                        total_added += added
                         logger.info(f"Successfully added {added} songs to Spotify playlist ({target_pid})!")
 
-            self._notify_progress(100, 100, "Merge completed successfully!")
+            self._notify_progress(100, 100, f"Merge completed! Added {total_added} songs.")
+            summary = {
+                "total_tracks": final_total_tracks or total_added,
+                "added_count": total_added,
+                "unresolved_count": len(unresolved_tracks),
+                "unresolved_tracks": unresolved_tracks,
+                "playlist_title": final_pl_title,
+                "playlist_id": final_target_pid,
+                "direction": direction,
+                "destination": "YouTube Music" if "youtube" in direction else "Spotify"
+            }
             if self._window:
-                self._window.evaluate_js("window.onMergeSuccess('Playlists merged successfully!')")
+                summary_json = json.dumps(summary)
+                self._window.evaluate_js(f"window.onMergeSuccess({summary_json})")
 
         except Exception as e:
             logger.error(f"Merge operation failed: {e}", exc_info=True)
@@ -694,7 +749,7 @@ class SyncAppApi:
     # Logging & System Actions
     # -------------------------------------------------------------
     def get_logs(self) -> List[str]:
-        return get_recent_logs(150)
+        return get_recent_logs(10000)
 
     def clear_all_logs(self):
         clear_logs()
@@ -705,7 +760,7 @@ class SyncAppApi:
         return {"status": "ok"}
 
     def copy_logs(self):
-        logs = get_recent_logs(250)
+        logs = get_recent_logs(10000)
         text = "\n".join(logs)
         _copy_to_windows_clipboard(text)
         logger.info(f"Copied {len(logs)} log entries to clipboard.")
