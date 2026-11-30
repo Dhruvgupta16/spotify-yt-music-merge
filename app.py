@@ -3,6 +3,7 @@ import sys
 import json
 import time
 import threading
+import subprocess
 import webbrowser
 import gettext
 
@@ -37,8 +38,8 @@ from src.ui import DASHBOARD_HTML
 logger = setup_logger()
 
 class SyncAppApi:
-    def __init__(self, window):
-        self.window = window
+    def __init__(self, window=None):
+        self._window = window
         self.authenticated = False
         self.account_name = ""
         self.browser_json_path = get_file_path("browser.json")
@@ -49,6 +50,9 @@ class SyncAppApi:
         
         # Fast local session verification (takes ~2ms)
         self.check_existing_auth()
+
+    def set_window(self, window):
+        self._window = window
 
     def check_existing_auth(self):
         """Rapidly verifies existing browser.json or checks Chrome session in < 0.05s."""
@@ -82,12 +86,12 @@ class SyncAppApi:
     def capture_browser_session(self):
         """Captures session cookies from the browser after user logs in."""
         logger.info("Capturing browser session after user login...")
-        ok, headers, msg = auto_detect_browser_session()
+        ok, headers, msg = auto_detect_browser_session(validate_live=True)
         if ok and headers:
             save_headers(headers, self.browser_json_path)
             self.authenticated = True
             self.account_name = "YouTube Music User"
-            logger.info(f"Successfully captured session: {msg}")
+            logger.info(f"Successfully captured and verified session: {msg}")
             return {"success": True, "message": "Successfully captured session and connected to YouTube Music!"}
         
         logger.warning(f"Session capture failed: {msg}")
@@ -145,7 +149,7 @@ class SyncAppApi:
         """Opens a native Windows file dialog to let the user select any Spotify CSV."""
         try:
             file_types = ('CSV Files (*.csv)', 'All files (*.*)')
-            res = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=file_types)
+            res = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=file_types)
             if res and len(res) > 0:
                 selected_path = res[0]
                 logger.info(f"User selected CSV: {selected_path}")
@@ -239,6 +243,18 @@ class SyncAppApi:
         """Returns in-memory logs for live display in the UI console."""
         return get_recent_logs()
 
+    def copy_logs_to_clipboard(self):
+        """Copies all logs directly to the Windows clipboard via clip.exe."""
+        try:
+            logs = get_recent_logs()
+            text = "\n".join([l["formatted"] for l in logs])
+            subprocess.run(["clip"], input=text.encode("utf-16le"), check=True)
+            logger.info(f"Copied {len(logs)} log entries to clipboard.")
+            return {"success": True, "count": len(logs)}
+        except Exception as e:
+            logger.error(f"Failed to copy logs to clipboard: {e}")
+            return {"success": False, "error": str(e)}
+
     def clear_logs(self):
         """Clears the in-memory log buffer."""
         clear_logs()
@@ -306,22 +322,24 @@ class SyncAppApi:
         clean_text = status_text.replace("'", "\\'").replace('"', '\\"')
         js = f"window.updateProgress({pct}, '{clean_text}', {str(completed).lower()}, {str(error).lower()}, '{playlist_url}', {str(is_analysis).lower()});"
         try:
-            self.window.evaluate_js(js)
+            if self._window:
+                self._window.evaluate_js(js)
         except Exception as e:
             logger.debug(f"evaluate_js notice: {e}")
 
 def main():
     logger.info("=== Launching Spotify to YouTube Music Syncer ===")
+    api = SyncAppApi()
     window = webview.create_window(
         title="Spotify to YouTube Music Syncer",
         html=DASHBOARD_HTML,
+        js_api=api,
         width=780,
-        height=740,
-        min_size=(680, 600),
+        height=760,
+        min_size=(680, 620),
         resizable=True
     )
-    api = SyncAppApi(window)
-    window.js_api = api
+    api.set_window(window)
     webview.start(debug=False)
 
 if __name__ == "__main__":

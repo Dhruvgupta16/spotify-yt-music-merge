@@ -428,8 +428,10 @@ DASHBOARD_HTML = """
         window.updateAuthUI(data.authenticated, data.account_name);
         if (data.summary) {
           if (data.summary.original_yt_count !== undefined) document.getElementById('val-yt').innerText = data.summary.original_yt_count.toLocaleString();
-          if (data.summary.spotify_liked_count !== undefined) document.getElementById('val-spotify').innerText = data.summary.spotify_liked_count.toLocaleString();
-          if (data.summary.matched_count !== undefined) document.getElementById('val-dupes').innerText = data.summary.matched_count.toLocaleString();
+          const spotifyVal = data.summary.spotify_liked_count !== undefined ? data.summary.spotify_liked_count : data.summary.added_spotify_count;
+          if (spotifyVal !== undefined) document.getElementById('val-spotify').innerText = spotifyVal.toLocaleString();
+          const dupesVal = data.summary.matched_count !== undefined ? data.summary.matched_count : (data.summary.unresolved_spotify_count !== undefined ? data.summary.unresolved_spotify_count : 0);
+          document.getElementById('val-dupes').innerText = dupesVal.toLocaleString();
         }
         if (data.total !== undefined) {
           document.getElementById('val-total').innerText = data.total.toLocaleString();
@@ -437,6 +439,8 @@ DASHBOARD_HTML = """
           syncBtn.innerText = `⚡ Build & Sync Merged Playlist (${data.total.toLocaleString()} Tracks)`;
           syncBtn.disabled = !data.authenticated || data.total === 0;
         }
+      }).catch(err => {
+        appendLocalLog('ERROR', 'UI', 'get_stats failed: ' + err);
       });
     }
 
@@ -525,15 +529,20 @@ DASHBOARD_HTML = """
         ).join('');
 
         if (atBottom) consoleEl.scrollTop = consoleEl.scrollHeight;
+      }).catch(err => {
+        appendLocalLog('ERROR', 'UI', 'get_logs error: ' + err);
       });
     }
 
     function copyLogs() {
-      pywebview.api.get_logs().then(logs => {
-        const text = logs.map(l => `[${l.time}] [${l.level}] [${l.module}] ${l.message}`).join('\\n');
-        navigator.clipboard.writeText(text).then(() => {
-          alert('Logs copied to clipboard!');
-        });
+      pywebview.api.copy_logs_to_clipboard().then(res => {
+        if (res && res.success) {
+          showBanner('Copied ' + res.count + ' log entries to clipboard!', false);
+        } else {
+          showBanner('Copy failed: ' + (res ? res.error : 'Unknown error'), true);
+        }
+      }).catch(err => {
+        showBanner('Copy failed: ' + err, true);
       });
     }
 

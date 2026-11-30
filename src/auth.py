@@ -54,12 +54,12 @@ def build_headers_from_cookies(cookies_dict: Dict[str, str]) -> Optional[Dict[st
         "cookie": cookie_str
     }
 
-def auto_detect_browser_session() -> Tuple[bool, Optional[Dict[str, str]], str]:
+def auto_detect_browser_session(validate_live: bool = False) -> Tuple[bool, Optional[Dict[str, str]], str]:
     """
     Rapidly checks Chrome and Firefox for an active YouTube session.
     Skips Edge and Brave to avoid admin permission hangs.
     """
-    logger.info("Checking for active browser YouTube session...")
+    logger.info("Starting browser YouTube session detection...")
     try:
         import browser_cookie3
     except ImportError:
@@ -68,27 +68,51 @@ def auto_detect_browser_session() -> Tuple[bool, Optional[Dict[str, str]], str]:
 
     # 1. Try Chrome first (takes < 0.05s)
     try:
+        logger.info("Checking Chrome cookies for youtube.com...")
         cj = browser_cookie3.chrome(domain_name="youtube.com")
         cookie_dict = {c.name: c.value for c in cj if "youtube.com" in c.domain}
+        logger.info(f"Chrome returned {len(cookie_dict)} youtube.com cookies.")
         headers = build_headers_from_cookies(cookie_dict)
         if headers:
-            logger.info("Found YouTube session in Chrome!")
-            return True, headers, "Connected via Chrome session!"
+            if validate_live:
+                logger.info("Validating Chrome session against YouTube Music API...")
+                ok, _, val_msg = validate_headers(headers)
+                if not ok:
+                    logger.warning(f"Chrome cookies found, but API validation failed: {val_msg}")
+                else:
+                    logger.info("Chrome session verified with YouTube Music API!")
+                    return True, headers, "Connected via Chrome session!"
+            else:
+                logger.info("Found valid YouTube auth cookies in Chrome!")
+                return True, headers, "Connected via Chrome session!"
+        else:
+            logger.info("Chrome cookies did not contain SAPISID / __Secure-3PAPISID (not signed in).")
     except Exception as e:
-        logger.debug(f"Chrome check: {e}")
+        logger.warning(f"Chrome cookie check failed: {e}")
 
     # 2. Try Firefox (takes < 0.03s)
     try:
+        logger.info("Checking Firefox cookies for youtube.com...")
         cj = browser_cookie3.firefox(domain_name="youtube.com")
         cookie_dict = {c.name: c.value for c in cj if "youtube.com" in c.domain}
+        logger.info(f"Firefox returned {len(cookie_dict)} youtube.com cookies.")
         headers = build_headers_from_cookies(cookie_dict)
         if headers:
-            logger.info("Found YouTube session in Firefox!")
-            return True, headers, "Connected via Firefox session!"
+            if validate_live:
+                ok, _, val_msg = validate_headers(headers)
+                if ok:
+                    logger.info("Firefox session verified with YouTube Music API!")
+                    return True, headers, "Connected via Firefox session!"
+            else:
+                logger.info("Found valid YouTube auth cookies in Firefox!")
+                return True, headers, "Connected via Firefox session!"
+        else:
+            logger.info("Firefox cookies did not contain SAPISID / __Secure-3PAPISID.")
     except Exception as e:
-        logger.debug(f"Firefox check: {e}")
+        logger.warning(f"Firefox cookie check failed: {e}")
 
-    return False, None, "No active YouTube session found. Please sign into YouTube in your browser first."
+    logger.warning("No active YouTube session found in Chrome or Firefox.")
+    return False, None, "No active YouTube session found in Chrome or Firefox. Please sign into YouTube Music in Chrome first."
 
 def parse_custom_headers(raw_input: str) -> Tuple[bool, Optional[Dict[str, str]], str]:
     """Parses custom headers or JSON provided by user."""
