@@ -26,6 +26,7 @@ def build():
         except Exception:
             pass
 
+    icon_path = os.path.join(DIR, "assets", "icon.ico")
     cmd = [
         sys.executable,
         "-m",
@@ -34,6 +35,8 @@ def build():
         "--onedir",
         "--windowed",
         "--add-data=src;src",
+        "--add-data=assets;assets",
+        f"--icon={icon_path}",
         "--collect-data=ytmusicapi",
         "--hidden-import=webview",
         "--hidden-import=webview.platforms.winforms",
@@ -54,7 +57,7 @@ def build():
     if res.returncode == 0:
         dist_dir = os.path.join(DIR, "dist", "SpotifyToYTMusic")
         exe_path = os.path.join(dist_dir, "SpotifyToYTMusic.exe")
-        zip_base = os.path.join(DIR, "dist", "SpotifyToYTMusic-Windows")
+        zip_base = os.path.join(DIR, "dist", "SpotifyToYTMusic-v1.0.0-windows-x64")
         shutil.make_archive(zip_base, "zip", dist_dir)
         build_root_launcher(DIR)
         print("\n" + "=" * 55)
@@ -93,7 +96,8 @@ class Launcher {
     with open(cs_path, "w", encoding="utf-8") as f:
         f.write(cs_code)
     out_exe = os.path.join(root_dir, "SpotifyToYTMusic.exe")
-    subprocess.run([csc, "/nologo", "/target:winexe", f"/out:{out_exe}", cs_path], check=False)
+    icon_arg = f"/win32icon:{os.path.join(root_dir, 'assets', 'icon.ico')}"
+    subprocess.run([csc, "/nologo", "/target:winexe", icon_arg, f"/out:{out_exe}", cs_path], check=False)
 
 
 if __name__ == "__main__":

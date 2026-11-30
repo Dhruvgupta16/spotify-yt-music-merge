@@ -740,6 +740,109 @@ class SyncAppApi:
                 err_msg = json.dumps(str(e))
                 self._window.evaluate_js(f"window.onMergeError({err_msg})")
 
+    def start_direct_transfer(self, sp_in: str, new_name: str):
+        """
+        Direct 1-click transfer: Converts/transfers an entire Spotify playlist directly
+        into a brand-new YouTube Music playlist without requiring an existing YouTube playlist.
+        """
+        threading.Thread(
+            target=self._run_direct_transfer,
+            args=(sp_in, new_name),
+            daemon=True,
+        ).start()
+
+    def _run_direct_transfer(self, sp_in: str, new_name: str):
+        sp_in = (sp_in or "").strip()
+        try:
+            if not self.youtube.is_authenticated():
+                raise RuntimeError("Please sign in to YouTube Music before transferring playlists.")
+
+            # Load Spotify tracks
+            if self._spotify_tracks and (not sp_in or sp_in == self._spotify_playlist_id or sp_in == self._spotify_source_name):
+                sp_tracks = self._spotify_tracks
+                pl_name = self._spotify_source_name or "Spotify Playlist"
+            elif sp_in:
+                self._notify_progress(5, 100, "Loading Spotify tracks...")
+                sp_tracks, pl_name = self.spotify.fetch_playlist_tracks(sp_in)
+                self._spotify_tracks = sp_tracks
+                self._spotify_source_name = pl_name
+            else:
+                raise RuntimeError("Please provide a Spotify playlist link or import a CSV/JSON file.")
+
+            if not sp_tracks:
+                raise RuntimeError("No tracks found in the selected Spotify playlist.")
+
+            logger.info(f"=== Starting Direct Transfer: Spotify '{pl_name}' ({len(sp_tracks)} tracks) -> YouTube Music ===")
+            self._notify_progress(10, 100, f"Resolving {len(sp_tracks)} tracks to YouTube Music...")
+
+            resolved_vids = []
+            unresolved_tracks = []
+
+            for idx, t in enumerate(sp_tracks, 1):
+                title = t.get("name", "")
+                artists = t.get("artists", [])
+                vid = self.youtube.search_video_id(title, artists)
+                if vid:
+                    resolved_vids.append(vid)
+                    logger.info(f"[{idx}/{len(sp_tracks)}] Found YouTube match for: {title}")
+                else:
+                    unresolved_tracks.append({
+                        "title": title,
+                        "artists": ", ".join(artists) if isinstance(artists, list) else str(artists),
+                        "platform": "YouTube Music"
+                    })
+                    logger.warning(f"[{idx}/{len(sp_tracks)}] No YouTube match found for: {title}")
+
+                pct = int(10 + (idx / len(sp_tracks)) * 50)
+                self._notify_progress(pct, 100, f"Resolved {idx}/{len(sp_tracks)} tracks...")
+
+            if not resolved_vids:
+                raise RuntimeError("Could not resolve any tracks to YouTube Music.")
+
+            raw_name = (new_name or "").strip()
+            if not raw_name:
+                pl_title = f"{pl_name} ({len(resolved_vids)} Songs)"
+            elif not re.search(r"\(\d+\s*songs?\)", raw_name, re.IGNORECASE):
+                pl_title = f"{raw_name} ({len(resolved_vids)} Songs)"
+            else:
+                pl_title = raw_name
+
+            self._notify_progress(65, 100, f"Creating YouTube Music playlist '{pl_title}'...")
+            target_pid = self.youtube.create_playlist(
+                pl_title,
+                description=f"Transferred from Spotify ({pl_name}) via Spotify & YouTube Music Synchronizer"
+            )
+
+            self._notify_progress(70, 100, f"Adding {len(resolved_vids)} tracks to YouTube Music playlist...")
+            added = self.youtube.add_tracks(
+                target_pid,
+                resolved_vids,
+                progress_callback=lambda cur, tot, msg: self._notify_progress(
+                    int(70 + (cur / tot) * 28), 100, f"Added {cur}/{tot} tracks to YouTube Music playlist..."
+                )
+            )
+
+            self._notify_progress(100, 100, f"Transfer completed! Added {added} songs.")
+            summary = {
+                "total_tracks": len(resolved_vids),
+                "added_count": added,
+                "unresolved_count": len(unresolved_tracks),
+                "unresolved_tracks": unresolved_tracks,
+                "playlist_title": pl_title,
+                "playlist_id": target_pid,
+                "direction": "direct_transfer",
+                "destination": "YouTube Music"
+            }
+            if self._window:
+                summary_json = json.dumps(summary)
+                self._window.evaluate_js(f"window.onMergeSuccess({summary_json})")
+
+        except Exception as e:
+            logger.error(f"Direct transfer failed: {e}", exc_info=True)
+            if self._window:
+                err_msg = json.dumps(str(e))
+                self._window.evaluate_js(f"window.onMergeError({err_msg})")
+
     def _notify_progress(self, percent: int, total: int, status_text: str):
         if self._window:
             safe_text = json.dumps(str(status_text))
