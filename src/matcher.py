@@ -137,9 +137,20 @@ def compare_playlists(
         if not s_clean:
             continue
         candidates = yt_by_title.get(s_clean, [])
+        # Prioritize candidates that share artists with this track
+        if len(candidates) > 1 and s_artists:
+            candidates = sorted(candidates, key=lambda c: len(s_artists.intersection(c[3])), reverse=True)
+
         for j, yt, y_clean, y_artists in candidates:
             if j not in matched_yt_indices:
-                if s_artists.intersection(y_artists) or not s_artists or not y_artists or len(s_clean) >= 4:
+                common = s_artists.intersection(y_artists)
+                # Matches if artist overlaps or if neither has artists
+                if common or (not s_artists and not y_artists):
+                    matched_sp_indices.add(i)
+                    matched_yt_indices.add(j)
+                    break
+                # Only match different artists if title is distinctive and long
+                elif not common and len(s_clean.split()) >= 3 and len(s_clean) >= 14:
                     matched_sp_indices.add(i)
                     matched_yt_indices.add(j)
                     break

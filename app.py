@@ -527,8 +527,9 @@ class SyncAppApi:
 
                 resolved_new_vids = []
                 if missing_in_yt:
-                    logger.info(f"Resolving {len(missing_in_yt)} songs to YouTube Music video IDs...")
-                    self._notify_progress(10, 100, f"Searching YouTube for {len(missing_in_yt)} missing songs...")
+                    prefix = "[Step 1/2] " if direction == "master_youtube" else ""
+                    logger.info(f"{prefix}Resolving {len(missing_in_yt)} songs to YouTube Music video IDs...")
+                    self._notify_progress(5, 100, f"{prefix}Searching YouTube for {len(missing_in_yt)} missing songs...")
 
                     for idx, t in enumerate(missing_in_yt, 1):
                         title = t.get("name", "")
@@ -536,19 +537,20 @@ class SyncAppApi:
                         vid = self.youtube.search_video_id(title, artists)
                         if vid:
                             resolved_new_vids.append(vid)
-                            logger.info(f"[{idx}/{len(missing_in_yt)}] Found YouTube match for: {title}")
+                            logger.info(f"{prefix}[{idx}/{len(missing_in_yt)}] Found YouTube match for: {title}")
                         else:
-                            logger.warning(f"[{idx}/{len(missing_in_yt)}] No YouTube match found for: {title}")
+                            logger.warning(f"{prefix}[{idx}/{len(missing_in_yt)}] No YouTube match found for: {title}")
 
-                        pct = int(10 + (idx / len(missing_in_yt)) * 40)
-                        self._notify_progress(pct, 100, f"Found match for {idx}/{len(missing_in_yt)} songs...")
+                        pct = int(5 + (idx / len(missing_in_yt)) * 45)
+                        self._notify_progress(pct, 100, f"{prefix}Found match for {idx}/{len(missing_in_yt)} songs...")
                 else:
                     logger.info("No missing tracks to search for YouTube Music.")
 
                 # If Master Playlist mode: combine all existing YouTube tracks + newly resolved missing tracks
                 if direction == "master_youtube":
                     existing_vids = [t.get("videoId") for t in (self._yt_tracks or []) if t.get("videoId")]
-                    logger.info(f"Master playlist: combining {len(existing_vids)} existing YouTube tracks with {len(resolved_new_vids)} resolved missing tracks.")
+                    total_expected = len(existing_vids) + len(resolved_new_vids)
+                    logger.info(f"=== [Step 2/2] Combining {len(existing_vids)} existing YouTube tracks with {len(resolved_new_vids)} resolved Spotify tracks ({total_expected} total tracks) ===")
 
                     seen_vids = set()
                     final_vids = []
@@ -561,15 +563,15 @@ class SyncAppApi:
                         raise RuntimeError("No tracks available to build YouTube Master Playlist.")
 
                     pl_title = new_name.strip() or "Master Merged Playlist"
-                    self._notify_progress(55, 100, f"Creating Master YouTube Music playlist '{pl_title}'...")
+                    self._notify_progress(55, 100, f"[Step 2/2] Creating Master YouTube Music playlist '{pl_title}'...")
                     target_pid = self.youtube.create_playlist(pl_title, description="Complete Master Merged Playlist combining Spotify and YouTube Music")
 
-                    self._notify_progress(60, 100, f"Adding {len(final_vids)} total tracks to Master YouTube Music playlist...")
+                    self._notify_progress(60, 100, f"[Step 2/2] Adding all {len(final_vids)} combined tracks to Master YouTube Music playlist...")
                     added = self.youtube.add_tracks(
                         target_pid,
                         final_vids,
                         progress_callback=lambda cur, tot, msg: self._notify_progress(
-                            int(60 + (cur / tot) * 35), 100, msg
+                            int(60 + (cur / tot) * 38), 100, f"[Step 2/2] Added {cur}/{tot} tracks to Master YouTube playlist..."
                         )
                     )
                     logger.info(f"Successfully created Master YouTube playlist '{pl_title}' ({target_pid}) with {added} songs!")

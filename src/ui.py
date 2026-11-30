@@ -338,14 +338,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- Preview missing tabs -->
-      <div class="tab-bar">
-        <button class="tab-btn active" id="tab-btn-sp" onclick="switchTab('sp')">
-          Songs Missing in YouTube Music (<span id="count-missing-yt">0</span>)
-        </button>
-        <button class="tab-btn" id="tab-btn-yt" onclick="switchTab('yt')">
-          Songs Missing in Spotify (<span id="count-missing-sp">0</span>)
-        </button>
+      <!-- Preview missing tabs & search filter -->
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+        <div class="tab-bar" style="margin-bottom:0;">
+          <button class="tab-btn active" id="tab-btn-sp" onclick="switchTab('sp')">
+            Songs Missing in YouTube Music (<span id="count-missing-yt">0</span>)
+          </button>
+          <button class="tab-btn" id="tab-btn-yt" onclick="switchTab('yt')">
+            Songs Missing in Spotify (<span id="count-missing-sp">0</span>)
+          </button>
+        </div>
+        <input type="text" id="missing-search" placeholder="🔍 Filter missing songs..." oninput="filterMissingSongs()" style="padding:6px 12px; font-size:11px; background:#0e0e18; border:1px solid #2e2e48; border-radius:6px; color:#fff; min-width:210px;">
       </div>
 
       <div class="table-container" id="tab-content-sp">
@@ -371,10 +374,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="form-group">
           <label>Merge Action</label>
           <select id="merge-direction" onchange="onMergeDirectionChange()">
-            <option value="to_youtube">Add Missing Songs into YouTube Music</option>
-            <option value="master_youtube">★ Create Master Merged Playlist on YouTube Music (All Songs Combined)</option>
-            <option value="to_spotify">Add Missing Songs into Spotify</option>
+            <option value="master_youtube" selected>★ Create Master Merged Playlist on YouTube Music (All Songs Combined)</option>
+            <option value="to_youtube">Add Missing Songs Into YouTube Music</option>
             <option value="master_spotify">★ Create Master Merged Playlist on Spotify (All Songs Combined)</option>
+            <option value="to_spotify">Add Missing Songs Into Spotify</option>
             <option value="both_ways">Sync Both Ways (Make Both Identical)</option>
           </select>
         </div>
@@ -389,7 +392,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       <div class="form-group" id="new-playlist-fields">
         <label>New Playlist Name</label>
-        <input type="text" id="new-pl-name" value="Merged Playlist">
+        <input type="text" id="new-pl-name" value="Master Merged Playlist">
       </div>
 
       <button class="btn-primary-big" onclick="startMerge()" id="btn-merge">
@@ -681,16 +684,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       document.getElementById('count-missing-yt').innerText = data.only_in_spotify.length;
       document.getElementById('count-missing-sp').innerText = data.only_in_yt.length;
 
-      // Populate tables
-      const tbodySp = document.getElementById('tbody-sp');
-      tbodySp.innerHTML = data.only_in_spotify.length ? data.only_in_spotify.map((t, i) =>
-        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.name)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
-      ).join('') : '<tr><td colspan="3" style="text-align:center; color:#666;">No missing songs! All Spotify songs are in YouTube Music.</td></tr>';
-
-      const tbodyYt = document.getElementById('tbody-yt');
-      tbodyYt.innerHTML = data.only_in_yt.length ? data.only_in_yt.map((t, i) =>
-        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.title)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
-      ).join('') : '<tr><td colspan="3" style="text-align:center; color:#666;">No missing songs! All YouTube Music songs are in Spotify.</td></tr>';
+      document.getElementById('missing-search').value = '';
+      filterMissingSongs();
 
       document.getElementById('result-box').style.display = 'block';
       document.getElementById('merge-box').style.display = 'block';
@@ -708,6 +703,32 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       document.getElementById('tab-btn-yt').className = 'tab-btn' + (tab === 'yt' ? ' active' : '');
       document.getElementById('tab-content-sp').style.display = tab === 'sp' ? 'block' : 'none';
       document.getElementById('tab-content-yt').style.display = tab === 'yt' ? 'block' : 'none';
+      filterMissingSongs();
+    }
+
+    function filterMissingSongs() {
+      if (!comparisonData) return;
+      const q = (document.getElementById('missing-search').value || '').trim().toLowerCase();
+
+      // Filter Spotify missing in YouTube
+      const tbodySp = document.getElementById('tbody-sp');
+      let spList = comparisonData.only_in_spotify || [];
+      if (q) {
+        spList = spList.filter(t => (t.name || '').toLowerCase().includes(q) || (t.artist || '').toLowerCase().includes(q));
+      }
+      tbodySp.innerHTML = spList.length ? spList.map((t, i) =>
+        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.name)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
+      ).join('') : `<tr><td colspan="3" style="text-align:center; color:#666; padding:14px;">${q ? 'No songs match your search.' : 'No missing songs! All Spotify songs are in YouTube Music.'}</td></tr>`;
+
+      // Filter YouTube missing in Spotify
+      const tbodyYt = document.getElementById('tbody-yt');
+      let ytList = comparisonData.only_in_yt || [];
+      if (q) {
+        ytList = ytList.filter(t => (t.title || '').toLowerCase().includes(q) || (t.artist || '').toLowerCase().includes(q));
+      }
+      tbodyYt.innerHTML = ytList.length ? ytList.map((t, i) =>
+        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.title)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
+      ).join('') : `<tr><td colspan="3" style="text-align:center; color:#666; padding:14px;">${q ? 'No songs match your search.' : 'No missing songs! All YouTube Music songs are in Spotify.'}</td></tr>`;
     }
 
     function startMerge() {

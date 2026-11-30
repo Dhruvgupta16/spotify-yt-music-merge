@@ -6,6 +6,7 @@ from ytmusicapi import YTMusic
 from ytmusicapi.navigation import nav, TWO_COLUMN_RENDERER, SECTION, CONTENT
 from ytmusicapi.parsers.playlists import parse_playlist_items
 from src.logger import get_logger
+from src.config import get_file_path
 
 logger = get_logger()
 
@@ -19,8 +20,8 @@ def extract_youtube_playlist_id(url_or_id: str) -> str:
 
 
 class YouTubeClient:
-    def __init__(self, auth_file: str):
-        self.auth_file = auth_file
+    def __init__(self, auth_file: Optional[str] = None):
+        self.auth_file = auth_file or get_file_path("browser.json")
         self.user_profile: Optional[Dict[str, Any]] = None
         self._yt_client: Optional[YTMusic] = None
 
@@ -38,16 +39,53 @@ class YouTubeClient:
                 self._yt_client = YTMusic()
         return self._yt_client
 
-    def is_authenticated(self) -> bool:
+    def get_profile(self) -> Dict[str, Any]:
+        """Gets profile info, verifying that the user is truly signed in."""
         if not os.path.exists(self.auth_file):
-            return False
-        try:
-            with open(self.auth_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            cookie = data.get("cookie", "")
-            return ("SAPISID" in cookie or "__Secure-3PAPISID" in cookie)
-        except Exception:
-            return False
+            return {"accountName": "Not Connected"}
+        if not self.user_profile:
+            try:
+                yt = self._get_yt()
+                info = yt.get_account_info()
+                if info and info.get("accountName"):
+                    name = info["accountName"]
+                    handle = info.get("channelHandle", "")
+                    self.user_profile = {
+                        "accountName": name,
+                        "channelHandle": handle,
+                        "displayName": f"{name} ({handle})" if handle else name
+                    }
+                else:
+                    self.user_profile = {"accountName": "Not Connected"}
+            except Exception:
+                # Try account menu directly
+                try:
+                    yt = self._get_yt()
+                    res = yt._send_request("account/account_menu", {})
+                    header = res.get("actions", [{}])[0].get("openPopupAction", {}).get("popup", {}).get("multiPageMenuRenderer", {}).get("header", {}).get("activeAccountHeaderRenderer", {})
+                    if header:
+                        name_runs = header.get("accountName", {}).get("runs", [])
+                        name = name_runs[0].get("text", "") if name_runs else ""
+                        handle_runs = header.get("channelHandle", {}).get("runs", [])
+                        handle = handle_runs[0].get("text", "") if handle_runs else ""
+                        if name:
+                            self.user_profile = {
+                                "accountName": name,
+                                "channelHandle": handle,
+                                "displayName": f"{name} ({handle})" if handle else name
+                            }
+                        else:
+                            self.user_profile = {"accountName": "Not Connected"}
+                    else:
+                        self.user_profile = {"accountName": "Not Connected"}
+                except Exception:
+                    self.user_profile = {"accountName": "Not Connected"}
+        return self.user_profile
+
+    def is_authenticated(self) -> bool:
+        """Returns True ONLY if user is verified to be signed in to an active account."""
+        profile = self.get_profile()
+        return profile.get("accountName") not in ("", "Not Connected")
 
     def disconnect(self) -> None:
         self.user_profile = None
@@ -58,21 +96,6 @@ class YouTubeClient:
                 logger.info(f"Removed {self.auth_file} - YouTube disconnected.")
             except Exception as e:
                 logger.warning(f"Error removing {self.auth_file}: {e}")
-
-    def get_profile(self) -> Dict[str, Any]:
-        if not self.is_authenticated():
-            return {"accountName": "Not Connected"}
-        if not self.user_profile:
-            try:
-                yt = self._get_yt()
-                info = yt.get_account_info()
-                self.user_profile = {
-                    "accountName": info.get("accountName", "YouTube User"),
-                    "channelHandle": info.get("channelHandle", "")
-                }
-            except Exception:
-                self.user_profile = {"accountName": "YouTube User"}
-        return self.user_profile
 
     def get_user_playlists(self) -> List[Dict[str, Any]]:
         """Lists user playlists from library safely."""

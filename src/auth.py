@@ -173,30 +173,43 @@ def parse_custom_headers(raw_input: str) -> Tuple[bool, Optional[Dict[str, str]]
 def validate_headers(headers: Dict[str, str]) -> Tuple[bool, Optional[Dict[str, Any]], str]:
     """
     Validates headers by testing authenticated API requests.
+    A session is ONLY valid if the user is truly signed in to an active Google account.
     Returns (is_valid, account_info, message).
     """
     try:
         yt = YTMusic(headers)
-        # Check authenticated home or library endpoint
-        try:
-            res = yt._send_request("browse", {"browseId": "FEmusic_home"})
-            if "contents" in res or "responseContext" in res:
-                return True, {"accountName": "YouTube Music User"}, "Connected successfully to YouTube Music!"
-        except Exception:
-            pass
 
-        # Try account info endpoint
+        # 1. Primary check: get_account_info requires active logged-in Google account
         try:
             account_info = yt.get_account_info()
-            account_name = account_info.get("accountName", "YouTube User")
-            return True, account_info, f"Connected as {account_name}"
+            if account_info and account_info.get("accountName"):
+                name = account_info["accountName"]
+                handle = account_info.get("channelHandle", "")
+                display = f"{name} ({handle})" if handle else name
+                return True, account_info, f"Connected as {display}"
         except Exception:
             pass
 
-        return True, {"accountName": "YouTube Music User"}, "Connected successfully to YouTube Music!"
+        # 2. Secondary check: check account_menu for activeAccountHeaderRenderer
+        try:
+            res = yt._send_request("account/account_menu", {})
+            header = res.get("actions", [{}])[0].get("openPopupAction", {}).get("popup", {}).get("multiPageMenuRenderer", {}).get("header", {}).get("activeAccountHeaderRenderer", {})
+            if header:
+                name_runs = header.get("accountName", {}).get("runs", [])
+                name = name_runs[0].get("text", "") if name_runs else ""
+                channel_runs = header.get("channelHandle", {}).get("runs", [])
+                handle = channel_runs[0].get("text", "") if channel_runs else ""
+                if name:
+                    display = f"{name} ({handle})" if handle else name
+                    return True, {"accountName": name, "channelHandle": handle}, f"Connected as {display}"
+        except Exception:
+            pass
+
+        # 3. Not signed in
+        return False, None, "Not signed in to a YouTube Music account."
     except Exception as e:
         err_msg = str(e)
-        logger.error(f"Failed to validate headers: {err_msg}")
+        logger.warning(f"Failed to validate YouTube headers: {err_msg}")
         return False, None, f"Authentication failed: {err_msg}"
 
 def save_headers(headers: Dict[str, str], filepath: str) -> None:
