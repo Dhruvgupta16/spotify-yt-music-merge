@@ -66,58 +66,94 @@ class YouTubeClient:
                     "accountName": info.get("accountName", "YouTube User"),
                     "channelHandle": info.get("channelHandle", "")
                 }
-            except Exception as e:
-                logger.debug(f"Could not get account info: {e}")
+            except Exception:
                 self.user_profile = {"accountName": "YouTube User"}
         return self.user_profile
 
     def get_user_playlists(self) -> List[Dict[str, Any]]:
-        """Lists user playlists from library."""
+        """Lists user playlists from library safely."""
         if not self.is_authenticated():
             return []
         try:
             yt = self._get_yt()
             raw_pls = yt.get_library_playlists(limit=50)
             playlists = []
-            for item in raw_pls:
-                playlists.append({
-                    "id": item.get("playlistId"),
-                    "name": item.get("title", "Untitled"),
-                    "tracks_total": item.get("count", 0)
-                })
+            if raw_pls and isinstance(raw_pls, list):
+                for item in raw_pls:
+                    if item and isinstance(item, dict):
+                        playlists.append({
+                            "id": item.get("playlistId"),
+                            "name": item.get("title", "Untitled"),
+                            "tracks_total": item.get("count", 0)
+                        })
             return playlists
         except Exception as e:
-            logger.warning(f"Failed to fetch user YouTube playlists: {e}")
+            logger.debug(f"Library playlist listing note: {e}")
             return []
 
     def fetch_playlist_tracks(self, playlist_url_or_id: str) -> List[Dict[str, Any]]:
-        """Fetches tracks from a YouTube Music playlist."""
+        """Fetches tracks from a YouTube Music playlist (works for public, unlisted, and private)."""
         pid = extract_youtube_playlist_id(playlist_url_or_id)
         if not pid:
             return []
 
         yt = self._get_yt()
-        try:
-            pl = yt.get_playlist(pid, limit=None)
-            raw_tracks = pl.get("tracks", [])
-            tracks = []
-            for t in raw_tracks:
-                title = t.get("title")
-                if not title:
-                    continue
-                artists = t.get("artists", [])
-                artist_names = [a.get("name") for a in artists if a.get("name")]
-                tracks.append({
-                    "title": title,
-                    "artists": [{"name": a} for a in artist_names],
-                    "videoId": t.get("videoId"),
-                    "duration_seconds": t.get("duration_seconds", 0)
-                })
-            logger.info(f"Fetched {len(tracks)} tracks from YouTube playlist ({pid})")
-            return tracks
-        except Exception as e:
-            logger.error(f"Failed fetching YouTube playlist {pid}: {e}")
-            raise RuntimeError(f"Could not load YouTube playlist {pid}: {e}")
+        # Candidate IDs to try: bare ID, VL-prefixed ID
+        candidate_ids = [pid]
+        if pid.startswith("PL"):
+            candidate_ids.append("VL" + pid)
+        elif pid.startswith("VLPL"):
+            candidate_ids.append(pid[2:])
+
+        last_err = None
+        for cid in candidate_ids:
+            try:
+                pl = yt.get_playlist(cid, limit=None)
+                raw_tracks = pl.get("tracks", [])
+                tracks = []
+                for t in raw_tracks:
+                    title = t.get("title")
+                    if not title:
+                        continue
+                    artists = t.get("artists", [])
+                    artist_names = [a.get("name") for a in artists if a.get("name")]
+                    tracks.append({
+                        "title": title,
+                        "artists": [{"name": a} for a in artist_names],
+                        "videoId": t.get("videoId"),
+                        "duration_seconds": t.get("duration_seconds", 0)
+                    })
+                logger.info(f"Fetched {len(tracks)} tracks from YouTube playlist ({cid})")
+                return tracks
+            except Exception as e:
+                last_err = e
+
+        # If authenticated client failed, try unauthenticated fallback
+        fallback_yt = YTMusic()
+        for cid in candidate_ids:
+            try:
+                pl = fallback_yt.get_playlist(cid, limit=None)
+                raw_tracks = pl.get("tracks", [])
+                tracks = []
+                for t in raw_tracks:
+                    title = t.get("title")
+                    if not title:
+                        continue
+                    artists = t.get("artists", [])
+                    artist_names = [a.get("name") for a in artists if a.get("name")]
+                    tracks.append({
+                        "title": title,
+                        "artists": [{"name": a} for a in artist_names],
+                        "videoId": t.get("videoId"),
+                        "duration_seconds": t.get("duration_seconds", 0)
+                    })
+                logger.info(f"Fetched {len(tracks)} tracks from public YouTube playlist ({cid})")
+                return tracks
+            except Exception as e:
+                last_err = e
+
+        logger.error(f"Failed fetching YouTube playlist {pid}: {last_err}")
+        raise RuntimeError(f"Could not load YouTube playlist '{pid}'. Please check that the link/ID is correct and the playlist is set to Public or Unlisted.")
 
     def search_video_id(self, title: str, artists: List[str]) -> Optional[str]:
         """Searches YouTube Music for matching song video ID."""
@@ -150,7 +186,7 @@ class YouTubeClient:
         raise RuntimeError(f"Unexpected response creating playlist: {res}")
 
     def add_tracks(self, playlist_id: str, video_ids: List[str], progress_callback=None) -> int:
-        """Adds video IDs to a YouTube Music playlist in batches."""
+        """Adds video IDs to a YouTube Music playlist in batches (append only)."""
         if not self.is_authenticated():
             raise RuntimeError("Please sign in to YouTube Music before adding tracks.")
         yt = self._get_yt()

@@ -14,15 +14,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       overflow-x: hidden;
       font-size: 13px;
     }
-    .app-wrap { max-width: 1000px; margin: 0 auto; padding: 20px 24px 40px; }
+    .app-wrap { max-width: 1040px; margin: 0 auto; padding: 20px 24px 40px; }
     
     /* Header */
     .header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 20px;
-      padding-bottom: 16px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
       border-bottom: 1px solid #232338;
     }
     .brand { display: flex; align-items: center; gap: 12px; }
@@ -35,12 +35,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     .title { font-size: 20px; font-weight: 700; color: #fff; letter-spacing: -0.3px; }
     .subtitle { font-size: 12px; color: #8c8ca1; margin-top: 2px; }
 
+    /* Safety banner */
+    .safety-badge {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3);
+      padding: 7px 12px; border-radius: 8px; font-size: 11px; color: #6ee7b7;
+      font-weight: 500; margin-bottom: 16px;
+    }
+
     /* Account Status Bar */
     .accounts-bar {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 14px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
     .acct-card {
       background: #181828;
@@ -59,7 +67,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     /* Buttons */
     .btn {
       background: #1db954; color: #fff; border: none; border-radius: 8px;
-      padding: 7px 15px; font-size: 12px; font-weight: 600; cursor: pointer;
+      padding: 7px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
       display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
     }
     .btn:hover { background: #1ed760; filter: brightness(1.05); }
@@ -74,12 +82,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       box-shadow: 0 4px 14px rgba(29, 185, 84, 0.3); transition: all 0.2s;
     }
     .btn-primary-big:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(29, 185, 84, 0.4); }
-    .btn-sm { padding: 5px 12px; font-size: 11px; }
+    .btn-sm { padding: 5px 11px; font-size: 11px; }
 
     /* Status Banner */
     .msg-banner {
       padding: 10px 14px; border-radius: 8px; font-size: 12px;
-      margin-bottom: 18px; display: none; line-height: 1.4;
+      margin-bottom: 16px; display: none; line-height: 1.4;
     }
     .msg-banner.error { background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fca5a5; }
     .msg-banner.success { background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #6ee7b7; }
@@ -99,10 +107,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
     /* Form inputs */
-    .form-group { margin-bottom: 12px; }
+    .form-group { margin-bottom: 10px; }
     .form-group label {
-      display: block; font-size: 11px; font-weight: 600;
-      color: #94a3b8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; font-weight: 600; color: #94a3b8; margin-bottom: 6px;
+      text-transform: uppercase; letter-spacing: 0.5px;
     }
     input[type="text"], select {
       width: 100%; background: #1c1c30; border: 1px solid #2e2e4a;
@@ -110,6 +119,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       outline: none; transition: border-color 0.2s;
     }
     input[type="text"]:focus, select:focus { border-color: #1db954; }
+
+    .action-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
 
     /* Stats Grid */
     .stats-grid {
@@ -127,7 +138,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     /* Tracks Preview Table */
     .table-container {
-      max-height: 220px; overflow-y: auto; border: 1px solid #24243a;
+      max-height: 240px; overflow-y: auto; border: 1px solid #24243a;
       border-radius: 8px; background: #11111d; margin-top: 10px;
     }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -164,10 +175,32 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
     .logs-console {
       background: #08080f; border: 1px solid #1f1f33; border-radius: 8px;
-      padding: 10px 12px; height: 140px; overflow-y: auto; font-family: Consolas, monospace;
+      padding: 10px 12px; height: 130px; overflow-y: auto; font-family: Consolas, monospace;
       font-size: 11px; line-height: 1.5; color: #94a3b8; white-space: pre-wrap; word-break: break-all;
       user-select: text; cursor: text;
     }
+
+    /* Modal for Browsing Songs */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+      display: none; align-items: center; justify-content: center; z-index: 999;
+      padding: 20px;
+    }
+    .modal-content {
+      background: #161626; border: 1px solid #2e2e48; border-radius: 14px;
+      width: 100%; max-width: 680px; max-height: 80vh; display: flex; flex-direction: column;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 18px; border-bottom: 1px solid #26263e;
+    }
+    .modal-title { font-weight: 700; font-size: 14px; }
+    .modal-close {
+      background: none; border: none; color: #888; font-size: 18px; cursor: pointer;
+    }
+    .modal-close:hover { color: #fff; }
+    .modal-body { padding: 14px 18px; overflow-y: auto; flex: 1; }
   </style>
 </head>
 <body>
@@ -183,15 +216,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
+    <!-- Safety Guarantee -->
+    <div class="safety-badge">
+      <span>🛡️</span>
+      <span><strong>Safety Guarantee:</strong> 100% Non-destructive mode. Existing playlists and tracks will <strong>never</strong> be deleted or overwritten.</span>
+    </div>
+
     <!-- Accounts Bar -->
     <div class="accounts-bar">
       <div class="acct-card">
         <div class="acct-info">
           <div class="dot" id="sp-dot"></div>
-          <span class="acct-name" id="sp-label">Spotify: Checking...</span>
+          <span class="acct-name" id="sp-label">Spotify: Link / CSV Ready</span>
         </div>
         <div id="sp-actions">
-          <button class="btn btn-sm" onclick="loginSpotify()">Sign In</button>
+          <button class="btn btn-secondary btn-sm" onclick="importSpotifyFile()">📂 Import CSV</button>
         </div>
       </div>
 
@@ -211,30 +250,43 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     <!-- Step 1: Select Playlists -->
     <div class="section-box">
-      <div class="section-title">Step 1: Select Playlists to Compare</div>
+      <div class="section-title">Step 1: Select Your Playlists</div>
       <div class="two-col">
+        <!-- Spotify Column -->
         <div>
           <div class="form-group">
-            <label>Spotify Playlist</label>
-            <select id="sp-select" onchange="onSelectPlaylist('sp')" style="margin-bottom:6px;">
-              <option value="">-- Choose from your Spotify account or paste link below --</option>
-            </select>
-            <input type="text" id="sp-input" placeholder="Paste Spotify Playlist URL (e.g. https://open.spotify.com/playlist/...)">
+            <label>
+              <span>Spotify Playlist</span>
+              <span id="sp-loaded-badge" style="color:#10b981; font-weight:normal; text-transform:none;"></span>
+            </label>
+            <input type="text" id="sp-input" placeholder="Paste Spotify Playlist URL (public/unlisted) or import CSV...">
+          </div>
+          <div class="action-row">
+            <button class="btn btn-secondary btn-sm" onclick="importSpotifyFile()">📂 Import CSV / JSON</button>
+            <button class="btn btn-secondary btn-sm" onclick="browseSpotifySongs()">👁️ Browse Songs</button>
           </div>
         </div>
+
+        <!-- YouTube Music Column -->
         <div>
           <div class="form-group">
-            <label>YouTube Music Playlist</label>
-            <select id="yt-select" onchange="onSelectPlaylist('yt')" style="margin-bottom:6px;">
-              <option value="">-- Choose from your YouTube account or paste link below --</option>
-            </select>
-            <input type="text" id="yt-input" placeholder="Paste YouTube Music Playlist URL (e.g. https://music.youtube.com/playlist?list=...)">
+            <label>
+              <span>YouTube Music Playlist</span>
+              <span id="yt-loaded-badge" style="color:#10b981; font-weight:normal; text-transform:none;"></span>
+            </label>
+            <input type="text" id="yt-input" placeholder="Paste YouTube Music Playlist URL (public/unlisted/link)...">
+          </div>
+          <div class="action-row">
+            <button class="btn btn-secondary btn-sm" onclick="browseYouTubeSongs()">👁️ Browse Songs</button>
           </div>
         </div>
       </div>
-      <button class="btn-primary-big" onclick="startCompare()" id="btn-compare">
-        🔍 Compare Playlists
-      </button>
+
+      <div style="margin-top:16px;">
+        <button class="btn-primary-big" onclick="startCompare()" id="btn-compare">
+          🔍 Compare Playlists
+        </button>
+      </div>
     </div>
 
     <!-- Step 2: Comparison Result -->
@@ -304,8 +356,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="form-group">
           <label>Destination Playlist</label>
           <select id="merge-mode" onchange="toggleNewPlaylistFields()">
-            <option value="new">Create Brand New Merged Playlist (Recommended)</option>
-            <option value="existing">Add Directly Into Existing Playlist</option>
+            <option value="new">Create Brand New Merged Playlist (Recommended &amp; 100% Safe)</option>
+            <option value="existing">Add (Append) Directly Into Existing Playlist</option>
           </select>
         </div>
       </div>
@@ -341,6 +393,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Browse Songs Modal -->
+  <div class="modal-overlay" id="browse-modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <div class="modal-title" id="browse-modal-title">Playlist Songs</div>
+        <button class="modal-close" onclick="closeBrowseModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px; font-size:12px; color:#94a3b8;" id="browse-modal-summary"></div>
+        <div class="table-container" style="max-height:50vh;">
+          <table>
+            <thead><tr><th>#</th><th>Song Title</th><th>Artist</th></tr></thead>
+            <tbody id="browse-modal-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     let comparisonData = null;
 
@@ -362,15 +433,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       pywebview.api.get_auth_state().then(state => {
         const spDot = document.getElementById('sp-dot');
         const spLbl = document.getElementById('sp-label');
-        const spAct = document.getElementById('sp-actions');
         if (state.spotify_authenticated) {
           spDot.className = 'dot on';
           spLbl.innerText = 'Spotify: ' + state.spotify_user;
-          spAct.innerHTML = '<button class="btn btn-secondary btn-sm" onclick="disconnectSpotify()">Log Out</button>';
         } else {
-          spDot.className = 'dot';
-          spLbl.innerText = 'Spotify: Not signed in';
-          spAct.innerHTML = '<button class="btn btn-sm" onclick="loginSpotify()">Sign In</button>';
+          spDot.className = 'dot on';
+          spLbl.innerText = 'Spotify: Link / CSV Ready';
         }
 
         const ytDot = document.getElementById('yt-dot');
@@ -385,52 +453,66 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           ytLbl.innerText = 'YouTube Music: Not signed in';
           ytAct.innerHTML = '<button class="btn btn-yt btn-sm" onclick="loginYouTube()">Sign In</button>';
         }
+      });
+    }
 
-        if (state.spotify_authenticated || state.youtube_authenticated) {
-          loadPlaylistsDropdowns();
+    function importSpotifyFile() {
+      showBanner('Opening file browser to select CSV or JSON file...', false);
+      pywebview.api.import_spotify_file().then(res => {
+        if (res.status === 'ok') {
+          document.getElementById('sp-input').value = res.filename;
+          document.getElementById('sp-loaded-badge').innerText = '✓ ' + res.count + ' songs loaded';
+          showBanner(`Successfully loaded ${res.count} tracks from ${res.filename}!`, false);
+        } else if (res.status === 'error') {
+          showBanner(res.message, true);
         }
       });
     }
 
-    function loadPlaylistsDropdowns() {
-      pywebview.api.load_user_playlists().then(res => {
-        const spSel = document.getElementById('sp-select');
-        if (res.spotify && res.spotify.length > 0) {
-          spSel.innerHTML = '<option value="">-- Choose from your Spotify playlists --</option>' +
-            res.spotify.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.tracks_total !== null ? ' (' + p.tracks_total + ')' : ''}</option>`).join('');
-        }
-        const ytSel = document.getElementById('yt-select');
-        if (res.youtube && res.youtube.length > 0) {
-          ytSel.innerHTML = '<option value="">-- Choose from your YouTube playlists --</option>' +
-            res.youtube.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (${p.tracks_total})</option>`).join('');
+    function browseSpotifySongs() {
+      const val = document.getElementById('sp-input').value.trim();
+      showBanner('Loading Spotify songs for browsing...', false);
+      pywebview.api.preview_spotify_tracks(val).then(res => {
+        if (res.status === 'ok') {
+          openBrowseModal('Spotify: ' + (res.name || 'Playlist Tracks'), res.count, res.tracks);
+        } else {
+          showBanner(res.message, true);
         }
       });
     }
 
-    function onSelectPlaylist(platform) {
-      if (platform === 'sp') {
-        const v = document.getElementById('sp-select').value;
-        if (v) document.getElementById('sp-input').value = v;
-      } else {
-        const v = document.getElementById('yt-select').value;
-        if (v) document.getElementById('yt-input').value = v;
+    function browseYouTubeSongs() {
+      const val = document.getElementById('yt-input').value.trim();
+      if (!val) {
+        showBanner('Please paste a YouTube Music playlist link first.', true);
+        return;
       }
-    }
-
-    function loginSpotify() {
-      showBanner('Opening Spotify sign-in popup...', false);
-      pywebview.api.login_spotify();
-    }
-
-    function disconnectSpotify() {
-      pywebview.api.disconnect_spotify().then(() => {
-        refreshAuthState();
-        showBanner('Signed out of Spotify.', false);
+      showBanner('Loading YouTube Music songs for browsing...', false);
+      pywebview.api.preview_youtube_tracks(val).then(res => {
+        if (res.status === 'ok') {
+          openBrowseModal('YouTube Music Playlist Tracks', res.count, res.tracks);
+        } else {
+          showBanner(res.message, true);
+        }
       });
+    }
+
+    function openBrowseModal(title, count, tracks) {
+      document.getElementById('browse-modal-title').innerText = title;
+      document.getElementById('browse-modal-summary').innerText = `Total tracks detected: ${count} songs`;
+      const tbody = document.getElementById('browse-modal-tbody');
+      tbody.innerHTML = tracks.map((t, i) =>
+        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.name)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
+      ).join('');
+      document.getElementById('browse-modal').style.display = 'flex';
+    }
+
+    function closeBrowseModal() {
+      document.getElementById('browse-modal').style.display = 'none';
     }
 
     function loginYouTube() {
-      showBanner('Opening YouTube Music sign-in popup...', false);
+      showBanner('Opening YouTube Music in popup window... Log in and your session will be auto-saved!', false);
       pywebview.api.login_youtube();
     }
 
@@ -454,8 +536,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     function startCompare() {
       const sp = document.getElementById('sp-input').value.trim();
       const yt = document.getElementById('yt-input').value.trim();
-      if (!sp || !yt) {
-        showBanner('Please provide both Spotify and YouTube Music playlist links.', true);
+      if (!sp && !document.getElementById('sp-loaded-badge').innerText) {
+        showBanner('Please provide a Spotify playlist link or import a CSV/JSON file.', true);
+        return;
+      }
+      if (!yt) {
+        showBanner('Please provide a YouTube Music playlist link.', true);
         return;
       }
       const btn = document.getElementById('btn-compare');
@@ -516,7 +602,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       document.getElementById('btn-merge').disabled = true;
       document.getElementById('progress-box').style.display = 'block';
       document.getElementById('progress-fill').style.width = '5%';
-      document.getElementById('progress-text').innerText = 'Starting merge...';
+      document.getElementById('progress-text').innerText = 'Starting non-destructive merge...';
 
       pywebview.api.start_merge(dir, mode, name, null);
     }

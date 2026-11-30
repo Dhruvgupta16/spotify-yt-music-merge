@@ -19,8 +19,8 @@ import webview
 from ytmusicapi import YTMusic
 from src.logger import setup_logger, get_recent_logs, clear_logs
 from src.config import get_base_dir, get_file_path
-from src.auth import build_headers_from_cookies, save_headers
-from src.spotify_client import SpotifyClient, extract_spotify_playlist_id
+from src.auth import build_headers_from_cookies, save_headers, validate_headers
+from src.spotify_client import SpotifyClient, extract_spotify_playlist_id, parse_spotify_file
 from src.youtube_client import YouTubeClient, extract_youtube_playlist_id
 from src.matcher import compare_playlists, clean_title
 from src.ui import DASHBOARD_HTML
@@ -63,6 +63,7 @@ class SyncAppApi:
         # In-memory comparison state
         self._last_comparison: Optional[Dict[str, Any]] = None
         self._spotify_tracks: List[Dict[str, Any]] = []
+        self._spotify_source_name: str = ""
         self._yt_tracks: List[Dict[str, Any]] = []
         self._spotify_playlist_id: str = ""
         self._yt_playlist_id: str = ""
@@ -91,19 +92,20 @@ class SyncAppApi:
         }
 
     def login_youtube(self):
-        """Opens a clean in-app popup window for the user to log in to YouTube Music."""
+        """Opens YouTube Music in a popup window to sign in."""
         threading.Thread(target=self._run_youtube_login_popup, daemon=True).start()
 
     def _run_youtube_login_popup(self):
         logger.info("Opening YouTube Music sign-in popup...")
-        login_url = "https://accounts.google.com/signin/v2/identifier?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"
+        # Direct user to YouTube Music where their Google account or sign in is present
+        login_url = "https://music.youtube.com/"
 
         try:
             self.yt_popup = webview.create_window(
                 title="Sign in to YouTube Music",
                 url=login_url,
-                width=550,
-                height=720,
+                width=650,
+                height=750,
                 resizable=True,
                 focus=True
             )
@@ -113,13 +115,13 @@ class SyncAppApi:
                 self._window.evaluate_js(f"window.onAuthComplete('youtube', false, 'Could not open login window: {e}')")
             return
 
-        # Poll popup window cookies for completed sign-in
         completed = False
         for _ in range(300):  # Wait up to 5 minutes
-            time.sleep(1.2)
+            time.sleep(1.5)
             if not self.yt_popup:
                 break
             try:
+                curr_url = self.yt_popup.get_current_url() or ""
                 cookies = self.yt_popup.get_cookies()
                 cookie_dict = {}
                 for sc in cookies:
@@ -129,36 +131,37 @@ class SyncAppApi:
                     except Exception:
                         pass
 
+                # Ensure we are actually on music.youtube.com with login cookies
                 sapisid = (
                     cookie_dict.get("__Secure-3PAPISID") or
                     cookie_dict.get("SAPISID") or
                     cookie_dict.get("__Secure-1PAPISID")
                 )
 
-                if sapisid:
-                    logger.info("Detected successful YouTube sign-in from popup!")
+                if "music.youtube.com" in curr_url and sapisid:
                     headers = build_headers_from_cookies(cookie_dict)
                     if headers:
-                        save_headers(headers, self.browser_auth_file)
-                        self.youtube = YouTubeClient(self.browser_auth_file)
-                        profile = self.youtube.get_profile()
-                        user_name = profile.get("accountName", "YouTube User")
-                        completed = True
-                        logger.info(f"Connected to YouTube Music as: {user_name}")
+                        # Validate live before assuming success
+                        is_valid, acc_info, val_msg = validate_headers(headers)
+                        if is_valid:
+                            logger.info(f"Verified YouTube Music session: {val_msg}")
+                            save_headers(headers, self.browser_auth_file)
+                            self.youtube = YouTubeClient(self.browser_auth_file)
+                            user_name = (acc_info or {}).get("accountName", "YouTube User")
+                            completed = True
 
-                        try:
-                            self.yt_popup.destroy()
-                        except Exception:
-                            pass
-                        self.yt_popup = None
+                            try:
+                                self.yt_popup.destroy()
+                            except Exception:
+                                pass
+                            self.yt_popup = None
 
-                        if self._window:
-                            self._window.evaluate_js(
-                                f"window.onAuthComplete('youtube', true, 'Connected to YouTube Music as {user_name}!')"
-                            )
-                        break
+                            if self._window:
+                                self._window.evaluate_js(
+                                    f"window.onAuthComplete('youtube', true, 'Connected to YouTube Music as {user_name}!')"
+                                )
+                            break
             except Exception as e:
-                # Window was closed or destroyed by user
                 logger.debug(f"Popup check note: {e}")
                 break
 
@@ -177,7 +180,7 @@ class SyncAppApi:
         return {"status": "ok"}
 
     def login_spotify(self):
-        """Opens a clean in-app popup window for the user to log in to Spotify."""
+        """Opens Spotify Web Player in popup window to sign in."""
         threading.Thread(target=self._run_spotify_login_popup, daemon=True).start()
 
     def _run_spotify_login_popup(self):
@@ -188,8 +191,8 @@ class SyncAppApi:
             self.sp_popup = webview.create_window(
                 title="Sign in to Spotify",
                 url=login_url,
-                width=550,
-                height=720,
+                width=650,
+                height=750,
                 resizable=True,
                 focus=True
             )
@@ -201,7 +204,7 @@ class SyncAppApi:
 
         completed = False
         for _ in range(300):
-            time.sleep(1.2)
+            time.sleep(1.5)
             if not self.sp_popup:
                 break
             try:
@@ -214,15 +217,10 @@ class SyncAppApi:
                     except Exception:
                         pass
 
+                curr_url = self.sp_popup.get_current_url() or ""
                 sp_dc = cookie_dict.get("sp_dc")
-                curr_url = ""
-                try:
-                    curr_url = self.sp_popup.get_current_url() or ""
-                except Exception:
-                    pass
 
                 if sp_dc or "open.spotify.com" in curr_url:
-                    # Injected script to get token & profile
                     js_code = """
                     (async () => {
                         try {
@@ -284,10 +282,127 @@ class SyncAppApi:
         return {"status": "ok"}
 
     def load_user_playlists(self) -> Dict[str, Any]:
-        """Loads playlists for authenticated accounts."""
+        """Safely loads playlists for authenticated accounts."""
         sp_pls = self.spotify.get_user_playlists() if self.spotify.is_authenticated() else []
         yt_pls = self.youtube.get_user_playlists() if self.youtube.is_authenticated() else []
         return {"spotify": sp_pls, "youtube": yt_pls}
+
+    # -------------------------------------------------------------
+    # Local File Import (CSV / JSON)
+    # -------------------------------------------------------------
+    def import_spotify_file(self) -> Dict[str, Any]:
+        """Opens a Windows native file chooser dialog to import Spotify tracks from CSV or JSON."""
+        if not self._window:
+            return {"status": "error", "message": "Window not initialized"}
+
+        file_types = (
+            "Playlist files (*.csv;*.json)",
+            "CSV files (*.csv)",
+            "JSON files (*.json)",
+            "All files (*.*)"
+        )
+        try:
+            chosen = self._window.create_file_dialog(
+                webview.OPEN_DIALOG,
+                allow_multiple=False,
+                file_types=file_types
+            )
+            if not chosen or not chosen[0]:
+                return {"status": "cancelled"}
+
+            file_path = chosen[0]
+            tracks, pl_name = parse_spotify_file(file_path)
+            if not tracks:
+                return {"status": "error", "message": "No tracks found in the selected file."}
+
+            self._spotify_tracks = tracks
+            self._spotify_source_name = pl_name
+            self._spotify_playlist_id = os.path.basename(file_path)
+
+            logger.info(f"Imported {len(tracks)} tracks from {file_path}")
+            return {
+                "status": "ok",
+                "filename": os.path.basename(file_path),
+                "name": pl_name,
+                "count": len(tracks),
+                "sample": tracks[:5]
+            }
+        except Exception as e:
+            logger.error(f"File import failed: {e}")
+            return {"status": "error", "message": str(e)}
+
+    # -------------------------------------------------------------
+    # Browse / Preview Tracks
+    # -------------------------------------------------------------
+    def preview_spotify_tracks(self, input_val: str) -> Dict[str, Any]:
+        """Fetches tracks from a Spotify URL or returns already loaded local file tracks."""
+        input_val = (input_val or "").strip()
+
+        # If already loaded from CSV and input matches filename or is empty
+        if self._spotify_tracks and (not input_val or input_val == self._spotify_playlist_id):
+            return {
+                "status": "ok",
+                "name": self._spotify_source_name or "Imported Tracks",
+                "count": len(self._spotify_tracks),
+                "tracks": [
+                    {
+                        "name": t.get("name", ""),
+                        "artist": ", ".join(t.get("artists", [])) if isinstance(t.get("artists"), list) else str(t.get("artists", ""))
+                    }
+                    for t in self._spotify_tracks
+                ]
+            }
+
+        if not input_val:
+            return {"status": "error", "message": "Please enter a Spotify playlist link or import a CSV/JSON file."}
+
+        try:
+            tracks, pl_name = self.spotify.fetch_playlist_tracks(input_val)
+            self._spotify_tracks = tracks
+            self._spotify_source_name = pl_name
+            self._spotify_playlist_id = extract_spotify_playlist_id(input_val)
+
+            return {
+                "status": "ok",
+                "name": pl_name,
+                "count": len(tracks),
+                "tracks": [
+                    {
+                        "name": t.get("name", ""),
+                        "artist": ", ".join(t.get("artists", [])) if isinstance(t.get("artists"), list) else str(t.get("artists", ""))
+                    }
+                    for t in tracks
+                ]
+            }
+        except Exception as e:
+            logger.error(f"Error previewing Spotify tracks: {e}")
+            return {"status": "error", "message": str(e)}
+
+    def preview_youtube_tracks(self, input_val: str) -> Dict[str, Any]:
+        """Fetches tracks from a YouTube Music playlist link."""
+        input_val = (input_val or "").strip()
+        if not input_val:
+            return {"status": "error", "message": "Please enter a YouTube Music playlist link."}
+
+        try:
+            tracks = self.youtube.fetch_playlist_tracks(input_val)
+            self._yt_tracks = tracks
+            self._yt_playlist_id = extract_youtube_playlist_id(input_val)
+
+            return {
+                "status": "ok",
+                "count": len(tracks),
+                "tracks": [
+                    {
+                        "name": t.get("title", ""),
+                        "artist": ", ".join([a.get("name", "") for a in t.get("artists", [])]) if isinstance(t.get("artists"), list) else ""
+                    }
+                    for t in tracks
+                ]
+            }
+        except Exception as e:
+            logger.error(f"Error previewing YouTube tracks: {e}")
+            return {"status": "error", "message": str(e)}
 
     # -------------------------------------------------------------
     # Playlist Comparison
@@ -304,23 +419,34 @@ class SyncAppApi:
         sp_in = (sp_in or "").strip()
         yt_in = (yt_in or "").strip()
 
-        if not sp_in or not yt_in:
+        # Check if we have loaded tracks or link
+        has_sp = bool(self._spotify_tracks or sp_in)
+        if not has_sp or not yt_in:
             if self._window:
-                self._window.evaluate_js("window.onCompareError('Please enter both a Spotify playlist and a YouTube Music playlist.')")
+                self._window.evaluate_js("window.onCompareError('Please provide both Spotify tracks (link or CSV) and a YouTube Music playlist link.')")
             return
 
         try:
             logger.info("=== Starting Playlist Comparison ===")
-            self._notify_progress(10, 100, "Fetching tracks from Spotify playlist...")
-            sp_tracks = self.spotify.fetch_playlist_tracks(sp_in)
-            self._spotify_tracks = sp_tracks
-            self._spotify_playlist_id = extract_spotify_playlist_id(sp_in)
 
+            # 1. Spotify tracks
+            if self._spotify_tracks and (not sp_in or sp_in == self._spotify_playlist_id):
+                sp_tracks = self._spotify_tracks
+                logger.info(f"Using {len(sp_tracks)} tracks from local Spotify file.")
+            else:
+                self._notify_progress(10, 100, "Fetching tracks from Spotify playlist...")
+                sp_tracks, pl_name = self.spotify.fetch_playlist_tracks(sp_in)
+                self._spotify_tracks = sp_tracks
+                self._spotify_source_name = pl_name
+                self._spotify_playlist_id = extract_spotify_playlist_id(sp_in)
+
+            # 2. YouTube tracks
             self._notify_progress(45, 100, f"Found {len(sp_tracks)} Spotify tracks. Fetching YouTube Music playlist...")
             yt_tracks = self.youtube.fetch_playlist_tracks(yt_in)
             self._yt_tracks = yt_tracks
             self._yt_playlist_id = extract_youtube_playlist_id(yt_in)
 
+            # 3. Compare
             self._notify_progress(80, 100, f"Comparing {len(sp_tracks)} Spotify tracks with {len(yt_tracks)} YouTube tracks...")
             result = compare_playlists(sp_tracks, yt_tracks)
             self._last_comparison = result
@@ -364,13 +490,14 @@ class SyncAppApi:
                 self._window.evaluate_js(f"window.onCompareError('{err_msg}')")
 
     # -------------------------------------------------------------
-    # Merging Logic
+    # Merging Logic (Strictly Non-Destructive)
     # -------------------------------------------------------------
     def start_merge(self, direction: str, mode: str, new_name: str, selected_tracks: Optional[List[int]] = None):
         """
         Executes merge in a background thread:
         - direction: 'to_youtube' | 'to_spotify' | 'both_ways'
-        - mode: 'new' (create merged playlist) | 'existing' (add to existing)
+        - mode: 'new' (create merged playlist) | 'existing' (append to existing)
+        NOTE: Never deletes any tracks or playlists.
         """
         threading.Thread(
             target=self._run_merge,
@@ -385,7 +512,7 @@ class SyncAppApi:
             return
 
         try:
-            logger.info(f"=== Starting Merge: direction={direction}, mode={mode} ===")
+            logger.info(f"=== Starting Non-Destructive Merge: direction={direction}, mode={mode} ===")
 
             # ---------------------------------------------------------
             # Merge missing songs INTO YouTube Music
@@ -506,14 +633,14 @@ class SyncAppApi:
     # Logging & System Actions
     # -------------------------------------------------------------
     def get_logs(self) -> List[str]:
-        return get_recent_logs(100)
+        return get_recent_logs(150)
 
     def clear_all_logs(self):
         clear_logs()
         return {"status": "ok"}
 
     def copy_logs(self):
-        logs = get_recent_logs(200)
+        logs = get_recent_logs(250)
         text = "\n".join(logs)
         _copy_to_windows_clipboard(text)
         logger.info(f"Copied {len(logs)} log entries to clipboard.")
@@ -526,9 +653,9 @@ def main():
         title="Spotify <-> YouTube Music Merger",
         html=DASHBOARD_HTML,
         js_api=api,
-        width=1050,
-        height=780,
-        min_size=(800, 600),
+        width=1080,
+        height=820,
+        min_size=(850, 650),
         background_color="#0F0F1A"
     )
     api.set_window(window)

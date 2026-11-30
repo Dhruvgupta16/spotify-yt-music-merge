@@ -1,9 +1,9 @@
 import os
+import csv
 import json
 import time
 import re
-import urllib.parse
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 import requests
 from src.logger import get_logger
 
@@ -26,8 +26,83 @@ def extract_spotify_playlist_id(url_or_id: str) -> str:
     return val
 
 
-def scrape_spotify_playlist_public(playlist_id: str) -> List[Dict[str, Any]]:
-    """Scrapes tracks from a public Spotify playlist without requiring credentials."""
+def parse_spotify_file(filepath: str) -> Tuple[List[Dict[str, Any]], str]:
+    """
+    Parses a local Spotify CSV or JSON export (e.g. Liked_Songs.csv).
+    Returns (tracks_list, playlist_name).
+    """
+    if not os.path.exists(filepath):
+        raise FileNotFoundError(f"File not found: {filepath}")
+
+    basename = os.path.basename(filepath)
+    pl_name = os.path.splitext(basename)[0].replace("_", " ").title()
+
+    tracks: List[Dict[str, Any]] = []
+
+    # 1. JSON format
+    if filepath.lower().endswith(".json"):
+        with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+            data = json.load(f)
+
+        raw_list = []
+        if isinstance(data, list):
+            raw_list = data
+        elif isinstance(data, dict):
+            pl_name = data.get("name") or data.get("title") or pl_name
+            raw_list = data.get("tracks") or data.get("items") or []
+
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            title = item.get("name") or item.get("title") or item.get("track_name")
+            if not title:
+                continue
+            artists = item.get("artists") or []
+            if isinstance(artists, str):
+                artists = [artists]
+            elif isinstance(artists, list):
+                artists = [a.get("name") if isinstance(a, dict) else str(a) for a in artists]
+
+            tracks.append({
+                "name": title,
+                "artists": artists,
+                "uri": item.get("uri", ""),
+                "id": item.get("id", ""),
+            })
+
+    # 2. CSV format
+    else:
+        with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                # Find track name / title
+                title = ""
+                for k in ("Track Name", "track name", "Title", "title", "Name", "name", "Song Name", "song"):
+                    if k in row and row[k]:
+                        title = row[k].strip()
+                        break
+
+                # Find artist
+                artist = ""
+                for k in ("Artist Name(s)", "Artist Name", "Artist", "artist", "Artists", "artists", "artist_name"):
+                    if k in row and row[k]:
+                        artist = row[k].strip()
+                        break
+
+                if title:
+                    tracks.append({
+                        "name": title,
+                        "artists": [artist] if artist else [],
+                        "uri": row.get("Spotify Track URI") or row.get("Track URI") or row.get("URI") or "",
+                        "album": row.get("Album Name") or row.get("Album") or ""
+                    })
+
+    logger.info(f"Loaded {len(tracks)} tracks from local Spotify file: {basename}")
+    return tracks, pl_name
+
+
+def scrape_spotify_playlist_public(playlist_id: str) -> Tuple[List[Dict[str, Any]], str]:
+    """Scrapes tracks from a public or unlisted Spotify playlist without credentials."""
     url = f"https://open.spotify.com/embed/playlist/{playlist_id}"
     headers = {"User-Agent": DEFAULT_USER_AGENT}
     try:
@@ -37,6 +112,7 @@ def scrape_spotify_playlist_public(playlist_id: str) -> List[Dict[str, Any]]:
             if match:
                 data = json.loads(match.group(1))
                 entity = data.get("props", {}).get("pageProps", {}).get("state", {}).get("data", {}).get("entity", {})
+                pl_name = entity.get("name", "Spotify Playlist")
                 track_list = entity.get("trackList", [])
                 tracks = []
                 for item in track_list:
@@ -51,10 +127,10 @@ def scrape_spotify_playlist_public(playlist_id: str) -> List[Dict[str, Any]]:
                             "duration_ms": item.get("duration", 0)
                         })
                 logger.info(f"Scraped {len(tracks)} tracks from public Spotify playlist embed ({playlist_id}).")
-                return tracks
+                return tracks, pl_name
     except Exception as e:
         logger.warning(f"Public Spotify embed scrape failed: {e}")
-    return []
+    return [], "Spotify Playlist"
 
 
 class SpotifyClient:
@@ -121,8 +197,7 @@ class SpotifyClient:
             return {"display_name": "Not Connected"}
         try:
             return self._request("GET", "/me")
-        except Exception as e:
-            logger.debug(f"Could not get Spotify profile via API: {e}")
+        except Exception:
             name = (self.session_data or {}).get("display_name", "Spotify User")
             return {"display_name": name, "id": name}
 
@@ -148,16 +223,24 @@ class SpotifyClient:
             logger.warning(f"Error fetching user Spotify playlists: {e}")
             return playlists
 
-    def fetch_playlist_tracks(self, playlist_url_or_id: str) -> List[Dict[str, Any]]:
-        """Fetches tracks from a Spotify playlist or Liked Songs."""
+    def fetch_playlist_tracks(self, playlist_url_or_id: str) -> Tuple[List[Dict[str, Any]], str]:
+        """Fetches tracks from a Spotify playlist or Liked Songs. Returns (tracks, playlist_name)."""
         pid = extract_spotify_playlist_id(playlist_url_or_id)
         if not pid:
-            return []
+            return [], ""
 
         # If authenticated, try official API
         if self.is_authenticated():
             try:
                 tracks: List[Dict[str, Any]] = []
+                pl_name = "Liked Songs" if pid == "liked" else "Spotify Playlist"
+                if pid != "liked":
+                    try:
+                        pl_info = self._request("GET", f"/playlists/{pid}")
+                        pl_name = pl_info.get("name", pl_name)
+                    except Exception:
+                        pass
+
                 url = "/me/tracks?limit=50" if pid == "liked" else f"/playlists/{pid}/tracks?limit=100"
                 while url:
                     data = self._request("GET", url)
@@ -176,16 +259,16 @@ class SpotifyClient:
                     url = data.get("next")
                 logger.info(f"Fetched {len(tracks)} tracks from Spotify API ({pid}).")
                 if tracks:
-                    return tracks
+                    return tracks, pl_name
             except Exception as e:
                 logger.warning(f"Spotify API fetch failed for {pid}, falling back to scraper: {e}")
 
         # Public scrape fallback
-        scraped = scrape_spotify_playlist_public(pid)
+        scraped, pl_name = scrape_spotify_playlist_public(pid)
         if scraped:
-            return scraped
+            return scraped, pl_name
 
-        raise RuntimeError(f"Could not load Spotify playlist {pid}. If it is private, please sign in to Spotify.")
+        raise RuntimeError(f"Could not load Spotify playlist '{pid}'. Please check the link or use the 'Import CSV / JSON' option.")
 
     def search_track(self, title: str, artists: List[str]) -> Optional[str]:
         """Searches Spotify for a track URI matching title and artist."""
