@@ -1,30 +1,21 @@
 import os
 import json
 import time
-import base64
-import hashlib
-import secrets
+import re
 import urllib.parse
-import webbrowser
+from typing import List, Dict, Any, Optional
 import requests
-from typing import List, Dict, Any, Optional, Tuple
-from src.oauth_server import SPOTIFY_REDIRECT_URI, wait_for_oauth_callback
 from src.logger import get_logger
 
 logger = get_logger()
 
-SPOTIFY_AUTH_URL = "https://accounts.spotify.com/authorize"
-SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 SPOTIFY_API_BASE = "https://api.spotify.com/v1"
-SPOTIFY_SCOPES = (
-    "playlist-read-private playlist-read-collaborative "
-    "playlist-modify-public playlist-modify-private user-library-read"
-)
+DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 
 def extract_spotify_playlist_id(url_or_id: str) -> str:
     """Extracts a Spotify playlist ID from a URL, URI, or bare ID."""
-    val = url_or_id.strip()
+    val = (url_or_id or "").strip()
     if val.lower() == "liked":
         return "liked"
     if "open.spotify.com/playlist/" in val:
@@ -35,129 +26,90 @@ def extract_spotify_playlist_id(url_or_id: str) -> str:
     return val
 
 
+def scrape_spotify_playlist_public(playlist_id: str) -> List[Dict[str, Any]]:
+    """Scrapes tracks from a public Spotify playlist without requiring credentials."""
+    url = f"https://open.spotify.com/embed/playlist/{playlist_id}"
+    headers = {"User-Agent": DEFAULT_USER_AGENT}
+    try:
+        res = requests.get(url, headers=headers, timeout=15)
+        if res.status_code == 200:
+            match = re.search(r'<script id="__NEXT_DATA__" type="application/json">([^<]+)</script>', res.text)
+            if match:
+                data = json.loads(match.group(1))
+                entity = data.get("props", {}).get("pageProps", {}).get("state", {}).get("data", {}).get("entity", {})
+                track_list = entity.get("trackList", [])
+                tracks = []
+                for item in track_list:
+                    title = item.get("title") or item.get("name")
+                    artist = item.get("subtitle") or ""
+                    if title:
+                        tracks.append({
+                            "name": title,
+                            "artists": [artist] if artist else [],
+                            "uri": item.get("uri"),
+                            "id": item.get("uri", "").split(":")[-1] if item.get("uri") else None,
+                            "duration_ms": item.get("duration", 0)
+                        })
+                logger.info(f"Scraped {len(tracks)} tracks from public Spotify playlist embed ({playlist_id}).")
+                return tracks
+    except Exception as e:
+        logger.warning(f"Public Spotify embed scrape failed: {e}")
+    return []
+
+
 class SpotifyClient:
-    def __init__(self, token_path: str, client_id: str = ""):
-        self.token_path = token_path
-        self.client_id = client_id.strip()
-        self.token_data: Optional[Dict[str, Any]] = None
-        self.user_profile: Optional[Dict[str, Any]] = None
-        self._load_token()
+    def __init__(self, session_path: str):
+        self.session_path = session_path
+        self.session_data: Optional[Dict[str, Any]] = None
+        self._load_session()
 
-    def _load_token(self) -> None:
-        if os.path.exists(self.token_path):
+    def _load_session(self) -> None:
+        if os.path.exists(self.session_path):
             try:
-                with open(self.token_path, "r", encoding="utf-8") as f:
-                    self.token_data = json.load(f)
-                if not self.client_id and self.token_data.get("client_id"):
-                    self.client_id = self.token_data["client_id"]
+                with open(self.session_path, "r", encoding="utf-8") as f:
+                    self.session_data = json.load(f)
             except Exception as e:
-                logger.warning(f"Could not load Spotify token: {e}")
-                self.token_data = None
+                logger.warning(f"Could not load Spotify session: {e}")
+                self.session_data = None
 
-    def _save_token(self, data: Dict[str, Any]) -> None:
-        os.makedirs(os.path.dirname(os.path.abspath(self.token_path)), exist_ok=True)
-        data["client_id"] = self.client_id
-        data["expires_at"] = int(time.time()) + int(data.get("expires_in", 3600))
-        self.token_data = data
-        with open(self.token_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        logger.info("Saved Spotify OAuth token.")
+    def save_session(self, access_token: str, display_name: str, cookies: dict = None) -> None:
+        os.makedirs(os.path.dirname(os.path.abspath(self.session_path)), exist_ok=True)
+        self.session_data = {
+            "access_token": access_token,
+            "display_name": display_name,
+            "cookies": cookies or {},
+            "saved_at": time.time(),
+        }
+        with open(self.session_path, "w", encoding="utf-8") as f:
+            json.dump(self.session_data, f, indent=2)
+        logger.info(f"Saved Spotify session for user: {display_name}")
 
     def is_authenticated(self) -> bool:
-        return bool(self.token_data and self.token_data.get("access_token"))
+        return bool(self.session_data and self.session_data.get("access_token"))
 
     def disconnect(self) -> None:
-        self.token_data = None
-        self.user_profile = None
-        if os.path.exists(self.token_path):
-            os.remove(self.token_path)
-        logger.info("Disconnected Spotify account.")
+        self.session_data = None
+        if os.path.exists(self.session_path):
+            try:
+                os.remove(self.session_path)
+                logger.info(f"Removed {self.session_path} - Spotify disconnected.")
+            except Exception as e:
+                logger.warning(f"Error removing {self.session_path}: {e}")
 
-    def start_oauth_login(self, client_id: str) -> Tuple[bool, str]:
-        """Runs Spotify OAuth 2.0 PKCE login via system browser popup."""
-        self.client_id = client_id.strip()
-        if not self.client_id:
-            return False, "Spotify Client ID is required. Set it in API Settings first."
-
-        verifier = secrets.token_urlsafe(64)
-        digest = hashlib.sha256(verifier.encode("ascii")).digest()
-        challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-
-        params = {
-            "client_id": self.client_id,
-            "response_type": "code",
-            "redirect_uri": SPOTIFY_REDIRECT_URI,
-            "scope": SPOTIFY_SCOPES,
-            "code_challenge_method": "S256",
-            "code_challenge": challenge,
-            "show_dialog": "true",
-        }
-        auth_url = f"{SPOTIFY_AUTH_URL}?{urllib.parse.urlencode(params)}"
-        logger.info("Opening Spotify OAuth popup in default browser...")
-        webbrowser.open(auth_url)
-
-        code, err = wait_for_oauth_callback("/callback/spotify", timeout=180)
-        if err or not code:
-            msg = f"Spotify login failed: {err or 'No code received'}"
-            logger.error(msg)
-            return False, msg
-
-        resp = requests.post(
-            SPOTIFY_TOKEN_URL,
-            data={
-                "client_id": self.client_id,
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": SPOTIFY_REDIRECT_URI,
-                "code_verifier": verifier,
-            },
-            timeout=15,
-        )
-        if resp.status_code != 200:
-            msg = f"Spotify token exchange failed ({resp.status_code}): {resp.text}"
-            logger.error(msg)
-            return False, msg
-
-        self._save_token(resp.json())
-        profile = self.get_profile()
-        name = profile.get("display_name") or profile.get("id") or "Spotify User"
-        logger.info(f"Spotify authenticated as: {name}")
-        return True, f"Connected to Spotify as {name}"
-
-    def _ensure_token(self) -> str:
-        if not self.token_data:
+    def get_token(self) -> str:
+        if not self.session_data or not self.session_data.get("access_token"):
             raise RuntimeError("Not signed in to Spotify.")
-        if int(time.time()) >= self.token_data.get("expires_at", 0) - 60:
-            refresh_tok = self.token_data.get("refresh_token")
-            if refresh_tok and self.client_id:
-                logger.info("Refreshing Spotify access token...")
-                resp = requests.post(
-                    SPOTIFY_TOKEN_URL,
-                    data={
-                        "client_id": self.client_id,
-                        "grant_type": "refresh_token",
-                        "refresh_token": refresh_tok,
-                    },
-                    timeout=15,
-                )
-                if resp.status_code == 200:
-                    new_data = resp.json()
-                    if "refresh_token" not in new_data:
-                        new_data["refresh_token"] = refresh_tok
-                    self._save_token(new_data)
-                else:
-                    raise RuntimeError(f"Failed to refresh Spotify token: {resp.text}")
-        return self.token_data["access_token"]
+        return self.session_data["access_token"]
 
     def _request(self, method: str, path: str, **kwargs) -> Dict[str, Any]:
-        token = self._ensure_token()
+        token = self.get_token()
         headers = kwargs.pop("headers", {})
         headers["Authorization"] = f"Bearer {token}"
+        headers["User-Agent"] = DEFAULT_USER_AGENT
         url = path if path.startswith("http") else f"{SPOTIFY_API_BASE}{path}"
         resp = requests.request(method, url, headers=headers, timeout=20, **kwargs)
         if resp.status_code == 429:
             retry_after = int(resp.headers.get("Retry-After", "2"))
-            logger.warning(f"Spotify rate limited; sleeping {retry_after}s...")
             time.sleep(retry_after)
             resp = requests.request(method, url, headers=headers, timeout=20, **kwargs)
         if resp.status_code not in (200, 201):
@@ -165,51 +117,80 @@ class SpotifyClient:
         return resp.json() if resp.text else {}
 
     def get_profile(self) -> Dict[str, Any]:
-        if not self.user_profile:
-            self.user_profile = self._request("GET", "/me")
-        return self.user_profile
+        if not self.is_authenticated():
+            return {"display_name": "Not Connected"}
+        try:
+            return self._request("GET", "/me")
+        except Exception as e:
+            logger.debug(f"Could not get Spotify profile via API: {e}")
+            name = (self.session_data or {}).get("display_name", "Spotify User")
+            return {"display_name": name, "id": name}
 
     def get_user_playlists(self) -> List[Dict[str, Any]]:
-        """Returns the signed-in user's Spotify playlists plus Liked Songs."""
+        """Lists user playlists from Spotify account."""
+        if not self.is_authenticated():
+            return []
         playlists = [{"id": "liked", "name": "❤️ Liked Songs", "tracks_total": None}]
         url = "/me/playlists?limit=50"
-        while url:
-            data = self._request("GET", url)
-            for item in data.get("items", []):
-                if item:
-                    playlists.append({
-                        "id": item["id"],
-                        "name": item.get("name", "Untitled"),
-                        "tracks_total": item.get("tracks", {}).get("total", 0),
-                    })
-            url = data.get("next")
-        return playlists
+        try:
+            while url:
+                data = self._request("GET", url)
+                for item in data.get("items", []):
+                    if item:
+                        playlists.append({
+                            "id": item["id"],
+                            "name": item.get("name", "Untitled"),
+                            "tracks_total": item.get("tracks", {}).get("total", 0),
+                        })
+                url = data.get("next")
+            return playlists
+        except Exception as e:
+            logger.warning(f"Error fetching user Spotify playlists: {e}")
+            return playlists
 
     def fetch_playlist_tracks(self, playlist_url_or_id: str) -> List[Dict[str, Any]]:
-        """Fetches all tracks from a Spotify playlist or Liked Songs."""
+        """Fetches tracks from a Spotify playlist or Liked Songs."""
         pid = extract_spotify_playlist_id(playlist_url_or_id)
-        tracks: List[Dict[str, Any]] = []
-        url = "/me/tracks?limit=50" if pid == "liked" else f"/playlists/{pid}/tracks?limit=100"
+        if not pid:
+            return []
 
-        while url:
-            data = self._request("GET", url)
-            for item in data.get("items", []):
-                track = item.get("track") if item else None
-                if not track or not track.get("name"):
-                    continue
-                artists = [a["name"] for a in track.get("artists", []) if a.get("name")]
-                tracks.append({
-                    "name": track["name"],
-                    "artists": artists,
-                    "uri": track.get("uri"),
-                    "id": track.get("id"),
-                })
-            url = data.get("next")
-        logger.info(f"Fetched {len(tracks)} tracks from Spotify ({pid}).")
-        return tracks
+        # If authenticated, try official API
+        if self.is_authenticated():
+            try:
+                tracks: List[Dict[str, Any]] = []
+                url = "/me/tracks?limit=50" if pid == "liked" else f"/playlists/{pid}/tracks?limit=100"
+                while url:
+                    data = self._request("GET", url)
+                    for item in data.get("items", []):
+                        track = item.get("track") if item else None
+                        if not track or not track.get("name"):
+                            continue
+                        artists = [a["name"] for a in track.get("artists", []) if a.get("name")]
+                        tracks.append({
+                            "name": track["name"],
+                            "artists": artists,
+                            "uri": track.get("uri"),
+                            "id": track.get("id"),
+                            "duration_ms": track.get("duration_ms", 0)
+                        })
+                    url = data.get("next")
+                logger.info(f"Fetched {len(tracks)} tracks from Spotify API ({pid}).")
+                if tracks:
+                    return tracks
+            except Exception as e:
+                logger.warning(f"Spotify API fetch failed for {pid}, falling back to scraper: {e}")
+
+        # Public scrape fallback
+        scraped = scrape_spotify_playlist_public(pid)
+        if scraped:
+            return scraped
+
+        raise RuntimeError(f"Could not load Spotify playlist {pid}. If it is private, please sign in to Spotify.")
 
     def search_track(self, title: str, artists: List[str]) -> Optional[str]:
         """Searches Spotify for a track URI matching title and artist."""
+        if not self.is_authenticated():
+            return None
         artist_str = artists[0] if artists else ""
         query = f"{title} {artist_str}".strip()
         try:
@@ -222,11 +203,14 @@ class SpotifyClient:
         return None
 
     def create_playlist(self, name: str, public: bool = False, description: str = "") -> str:
+        if not self.is_authenticated():
+            raise RuntimeError("Please sign in to Spotify before creating playlists.")
         profile = self.get_profile()
-        user_id = profile["id"]
+        user_id = profile.get("id") or "me"
+        url = f"/users/{user_id}/playlists" if user_id != "me" else "/me/playlists"
         data = self._request(
             "POST",
-            f"/users/{user_id}/playlists",
+            url,
             json={
                 "name": name,
                 "public": public,
@@ -237,14 +221,17 @@ class SpotifyClient:
         return data["id"]
 
     def add_tracks(self, playlist_id: str, uris: List[str], progress_callback=None) -> int:
-        """Adds Spotify track URIs in batches of 100."""
+        if not self.is_authenticated():
+            raise RuntimeError("Please sign in to Spotify before adding tracks.")
+        pid = extract_spotify_playlist_id(playlist_id)
         total = len(uris)
         added = 0
-        for i in range(0, total, 100):
-            batch = uris[i : i + 100]
-            self._request("POST", f"/playlists/{playlist_id}/tracks", json={"uris": batch})
+        batch_size = 100
+        for i in range(0, total, batch_size):
+            batch = uris[i:i + batch_size]
+            self._request("POST", f"/playlists/{pid}/tracks", json={"uris": batch})
             added += len(batch)
-            logger.info(f"Added {added}/{total} tracks to Spotify playlist {playlist_id}.")
+            logger.info(f"Added {added}/{total} tracks to Spotify playlist {pid}.")
             if progress_callback:
                 progress_callback(added, total, f"Added {added}/{total} tracks to Spotify...")
             time.sleep(0.2)

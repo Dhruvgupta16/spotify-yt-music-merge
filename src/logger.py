@@ -81,9 +81,12 @@ def get_logger():
         return setup_logger()
     return logger
 
-def get_recent_logs():
+def get_recent_logs(limit: int = 150):
     """Returns a list of the recent log entries in chronological order."""
-    return list(_recent_logs)
+    logs = list(_recent_logs)
+    if limit and len(logs) > limit:
+        logs = logs[-limit:]
+    return [item.get("formatted", str(item)) if isinstance(item, dict) else str(item) for item in logs]
 
 def clear_logs():
     """Clears in-memory logs."""

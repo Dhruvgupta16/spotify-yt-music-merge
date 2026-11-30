@@ -1,103 +1,184 @@
-DASHBOARD_HTML = """
-<!DOCTYPE html>
+DASHBOARD_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Spotify &harr; YouTube Music Merger</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  body { background: #0c0c12; color: #f0f0f5; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 18px 16px; }
-  .card { background: #161624; border: 1px solid #28283c; border-radius: 16px; width: 100%; max-width: 780px; padding: 22px 26px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spotify &lt;-&gt; YouTube Music Merger</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #0f0f1a;
+      color: #e2e8f0;
+      user-select: text;
+      overflow-x: hidden;
+      font-size: 13px;
+    }
+    .app-wrap { max-width: 1000px; margin: 0 auto; padding: 20px 24px 40px; }
+    
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #232338;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, #1db954 0%, #ff0000 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: bold; color: white;
+    }
+    .title { font-size: 20px; font-weight: 700; color: #fff; letter-spacing: -0.3px; }
+    .subtitle { font-size: 12px; color: #8c8ca1; margin-top: 2px; }
 
-  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
-  .header-left { display: flex; align-items: center; gap: 12px; }
-  .logo-box { width: 42px; height: 42px; border-radius: 10px; background: linear-gradient(135deg, #1DB954 0%, #FF0000 100%); display: flex; align-items: center; justify-content: center; font-size: 20px; }
-  h1 { font-size: 19px; font-weight: 700; color: #fff; }
-  .subtitle { color: #8e8ea0; font-size: 12px; margin-top: 2px; }
+    /* Account Status Bar */
+    .accounts-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .acct-card {
+      background: #181828;
+      border: 1px solid #28283f;
+      border-radius: 12px;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .acct-info { display: flex; align-items: center; gap: 10px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #555; }
+    .dot.on { background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.4); }
+    .acct-name { font-weight: 600; font-size: 13px; }
 
-  .accounts-bar { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; margin-bottom: 16px; }
-  .acct-card { background: #1a1a2c; border: 1px solid #2e2e46; border-radius: 10px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .acct-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; flex-shrink: 0; }
-  .dot.on { background: #34c759; box-shadow: 0 0 8px #34c759; }
-  .acct-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Buttons */
+    .btn {
+      background: #1db954; color: #fff; border: none; border-radius: 8px;
+      padding: 7px 15px; font-size: 12px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
+    }
+    .btn:hover { background: #1ed760; filter: brightness(1.05); }
+    .btn-yt { background: #ff0000; }
+    .btn-yt:hover { background: #e60000; }
+    .btn-secondary { background: #28283f; color: #cbd5e1; }
+    .btn-secondary:hover { background: #343452; color: #fff; }
+    .btn-primary-big {
+      background: linear-gradient(135deg, #1db954 0%, #0d9488 100%);
+      color: #fff; font-size: 14px; padding: 12px 24px; border-radius: 10px;
+      border: none; font-weight: 700; cursor: pointer; width: 100%;
+      box-shadow: 0 4px 14px rgba(29, 185, 84, 0.3); transition: all 0.2s;
+    }
+    .btn-primary-big:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(29, 185, 84, 0.4); }
+    .btn-sm { padding: 5px 12px; font-size: 11px; }
 
-  .section-box { background: #1a1a2a; border: 1px solid #2b2b40; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
-  .section-title { font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 12px; }
-  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .form-group { margin-bottom: 12px; }
-  label { display: block; font-size: 11px; font-weight: 600; color: #9c9cb2; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.4px; }
-  input, select { width: 100%; background: #12121e; border: 1px solid #2c2c42; border-radius: 8px; padding: 9px 11px; color: #fff; font-size: 13px; outline: none; }
-  input:focus, select:focus { border-color: #1DB954; }
+    /* Status Banner */
+    .msg-banner {
+      padding: 10px 14px; border-radius: 8px; font-size: 12px;
+      margin-bottom: 18px; display: none; line-height: 1.4;
+    }
+    .msg-banner.error { background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fca5a5; }
+    .msg-banner.success { background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #6ee7b7; }
 
-  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
-  .stat-card { background: #1c1c2d; border: 1px solid #2a2a40; border-radius: 10px; padding: 11px 8px; text-align: center; }
-  .stat-val { font-size: 18px; font-weight: 700; color: #fff; }
-  .stat-val.sp { color: #1DB954; }
-  .stat-val.yt { color: #ff5555; }
-  .stat-lbl { font-size: 10.5px; color: #8e8ea0; margin-top: 3px; text-transform: uppercase; font-weight: 600; }
+    /* Cards */
+    .section-box {
+      background: #141422;
+      border: 1px solid #232338;
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .section-title {
+      font-size: 14px; font-weight: 700; color: #f1f5f9;
+      margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
-  .btn { background: #1DB954; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all 0.15s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; }
-  .btn:hover { opacity: 0.92; transform: translateY(-1px); }
-  .btn-yt { background: #FF0000; }
-  .btn-secondary { background: #262638; color: #ddd; border: 1px solid #383850; }
-  .btn-sm { padding: 5px 10px; font-size: 11.5px; }
-  .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    /* Form inputs */
+    .form-group { margin-bottom: 12px; }
+    .form-group label {
+      display: block; font-size: 11px; font-weight: 600;
+      color: #94a3b8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    input[type="text"], select {
+      width: 100%; background: #1c1c30; border: 1px solid #2e2e4a;
+      border-radius: 8px; padding: 9px 12px; color: #fff; font-size: 12px;
+      outline: none; transition: border-color 0.2s;
+    }
+    input[type="text"]:focus, select:focus { border-color: #1db954; }
 
-  .msg-banner { padding: 9px 13px; border-radius: 8px; font-size: 12px; margin-bottom: 14px; display: none; }
-  .msg-banner.error { background: rgba(255, 59, 48, 0.15); border: 1px solid rgba(255, 59, 48, 0.4); color: #ff6b60; }
-  .msg-banner.success { background: rgba(52, 199, 89, 0.15); border: 1px solid rgba(52, 199, 89, 0.4); color: #34c759; }
+    /* Stats Grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: #1a1a2e; border: 1px solid #282844;
+      border-radius: 10px; padding: 12px 10px; text-align: center;
+    }
+    .stat-val { font-size: 22px; font-weight: 800; color: #fff; margin-bottom: 2px; }
+    .stat-lbl { font-size: 10px; color: #94a3b8; font-weight: 600; text-transform: uppercase; }
 
-  .progress-wrap { margin-top: 12px; margin-bottom: 12px; display: none; background: #191928; padding: 12px 14px; border-radius: 10px; border: 1px solid #2c2c40; }
-  .progress-bar-bg { width: 100%; height: 7px; background: #262638; border-radius: 4px; overflow: hidden; margin-top: 6px; }
-  .progress-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #1DB954, #FF0000); transition: width 0.25s; }
-  .status-text { font-size: 11.5px; color: #a0a0b2; margin-top: 6px; }
+    /* Tracks Preview Table */
+    .table-container {
+      max-height: 220px; overflow-y: auto; border: 1px solid #24243a;
+      border-radius: 8px; background: #11111d; margin-top: 10px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th {
+      background: #171727; padding: 8px 12px; text-align: left;
+      font-weight: 600; color: #94a3b8; position: sticky; top: 0; z-index: 10;
+      border-bottom: 1px solid #282840;
+    }
+    td { padding: 7px 12px; border-bottom: 1px solid #1a1a28; color: #cbd5e1; }
+    tr:hover td { background: #18182b; }
 
-  .success-box { margin-bottom: 14px; padding: 14px; background: rgba(52, 199, 89, 0.12); border: 1px solid rgba(52, 199, 89, 0.4); border-radius: 10px; display: none; }
-  .success-title { font-weight: 700; color: #34c759; margin-bottom: 6px; font-size: 14px; }
+    /* Tab switcher */
+    .tab-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+    .tab-btn {
+      background: #1e1e32; border: 1px solid #2e2e4a; border-radius: 6px;
+      padding: 5px 12px; font-size: 11px; font-weight: 600; color: #94a3b8; cursor: pointer;
+    }
+    .tab-btn.active { background: #1db954; color: #fff; border-color: #1db954; }
 
-  /* Live Logs Section - explicitly selectable text */
-  .logs-section { margin-top: 14px; border-top: 1px solid #222236; padding-top: 12px; }
-  .logs-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-  .logs-title { font-size: 11.5px; font-weight: 700; color: #8e8ea0; text-transform: uppercase; letter-spacing: 0.5px; }
-  .logs-console {
-    background: #09090f;
-    border: 1px solid #202030;
-    border-radius: 8px;
-    padding: 10px 12px;
-    height: 130px;
-    overflow-y: auto;
-    font-family: "Consolas", monospace;
-    font-size: 11px;
-    line-height: 1.45;
-    user-select: text;
-    -webkit-user-select: text;
-    cursor: text;
-  }
-  .log-line { margin-bottom: 3px; word-break: break-all; user-select: text; -webkit-user-select: text; }
-  .log-time { color: #666; }
-  .log-INFO { color: #88c0d0; }
-  .log-WARNING { color: #ebcb8b; }
-  .log-ERROR { color: #bf616a; font-weight: bold; }
+    /* Progress Bar */
+    .progress-box { display: none; margin-top: 14px; }
+    .progress-track {
+      height: 8px; background: #222238; border-radius: 4px; overflow: hidden; margin-bottom: 6px;
+    }
+    .progress-fill {
+      height: 100%; background: linear-gradient(90deg, #1db954, #10b981);
+      width: 0%; transition: width 0.3s ease;
+    }
+    .progress-text { font-size: 11px; color: #94a3b8; text-align: center; }
 
-  /* Modal */
-  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
-  .modal-card { background: #181828; border: 1px solid #32324c; border-radius: 14px; width: 100%; max-width: 560px; padding: 22px; max-height: 90vh; overflow-y: auto; }
-  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-  .close-btn { background: transparent; border: none; color: #8e8ea0; font-size: 20px; cursor: pointer; }
-  .hint { font-size: 11.5px; color: #8e8ea0; line-height: 1.45; margin-bottom: 12px; background: #12121e; padding: 10px; border-radius: 8px; border: 1px solid #262638; }
-  code { color: #1DB954; background: #1d1d2e; padding: 1px 4px; border-radius: 4px; }
-</style>
+    /* Logs Console */
+    .logs-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
+    }
+    .logs-console {
+      background: #08080f; border: 1px solid #1f1f33; border-radius: 8px;
+      padding: 10px 12px; height: 140px; overflow-y: auto; font-family: Consolas, monospace;
+      font-size: 11px; line-height: 1.5; color: #94a3b8; white-space: pre-wrap; word-break: break-all;
+      user-select: text; cursor: text;
+    }
+  </style>
 </head>
 <body>
-  <div class="card">
+  <div class="app-wrap">
+    <!-- Header -->
     <div class="header">
-      <div class="header-left">
-        <div class="logo-box">🎵</div>
+      <div class="brand">
+        <div class="brand-icon">⇄</div>
         <div>
-          <h1>Spotify &harr; YouTube Music Merger</h1>
-          <div class="subtitle">Compare two playlists and merge missing tracks either way</div>
+          <div class="title">Spotify &lt;—&gt; YouTube Music Merger</div>
+          <div class="subtitle">Bidirectionally compare playlists and sync missing songs with zero hassle</div>
         </div>
       </div>
     </div>
@@ -107,7 +188,7 @@ DASHBOARD_HTML = """
       <div class="acct-card">
         <div class="acct-info">
           <div class="dot" id="sp-dot"></div>
-          <span class="acct-name" id="sp-label">Spotify: Not signed in</span>
+          <span class="acct-name" id="sp-label">Spotify: Checking...</span>
         </div>
         <div id="sp-actions">
           <button class="btn btn-sm" onclick="loginSpotify()">Sign In</button>
@@ -117,166 +198,152 @@ DASHBOARD_HTML = """
       <div class="acct-card">
         <div class="acct-info">
           <div class="dot" id="yt-dot"></div>
-          <span class="acct-name" id="yt-label">YouTube: Not signed in</span>
+          <span class="acct-name" id="yt-label">YouTube Music: Checking...</span>
         </div>
         <div id="yt-actions">
           <button class="btn btn-yt btn-sm" onclick="loginYouTube()">Sign In</button>
         </div>
       </div>
-
-      <button class="btn btn-secondary btn-sm" onclick="openConfigModal()">⚙ API Setup</button>
     </div>
 
+    <!-- Status Banner -->
     <div class="msg-banner" id="status-banner"></div>
 
-    <!-- Step 1: Choose Playlists -->
+    <!-- Step 1: Select Playlists -->
     <div class="section-box">
       <div class="section-title">Step 1: Select Playlists to Compare</div>
       <div class="two-col">
         <div>
           <div class="form-group">
-            <label>Spotify Playlist (Pick or Paste URL)</label>
+            <label>Spotify Playlist</label>
             <select id="sp-select" onchange="onSelectPlaylist('sp')" style="margin-bottom:6px;">
-              <option value="">-- Sign in to load your Spotify playlists --</option>
+              <option value="">-- Choose from your Spotify account or paste link below --</option>
             </select>
-            <input type="text" id="sp-input" placeholder="Or paste Spotify playlist URL / ID (or 'liked')">
+            <input type="text" id="sp-input" placeholder="Paste Spotify Playlist URL (e.g. https://open.spotify.com/playlist/...)">
           </div>
         </div>
         <div>
           <div class="form-group">
-            <label>YouTube Music Playlist (Pick or Paste URL)</label>
+            <label>YouTube Music Playlist</label>
             <select id="yt-select" onchange="onSelectPlaylist('yt')" style="margin-bottom:6px;">
-              <option value="">-- Sign in to load your YouTube playlists --</option>
+              <option value="">-- Choose from your YouTube account or paste link below --</option>
             </select>
-            <input type="text" id="yt-input" placeholder="Or paste YouTube playlist URL / ID">
+            <input type="text" id="yt-input" placeholder="Paste YouTube Music Playlist URL (e.g. https://music.youtube.com/playlist?list=...)">
           </div>
         </div>
       </div>
-      <button class="btn btn-secondary" id="btn-compare" style="width:100%;" onclick="startCompare()">
-        🔍 Compare & Find Missing Songs
+      <button class="btn-primary-big" onclick="startCompare()" id="btn-compare">
+        🔍 Compare Playlists
       </button>
     </div>
 
-    <!-- Comparison Stats -->
-    <div class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-val sp" id="val-sp">-</div>
-        <div class="stat-lbl">Spotify Tracks</div>
+    <!-- Step 2: Comparison Result -->
+    <div class="section-box" id="result-box" style="display:none;">
+      <div class="section-title">Step 2: Comparison Results</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-val" id="stat-sp">0</div>
+          <div class="stat-lbl">Spotify Songs</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="stat-yt">0</div>
+          <div class="stat-lbl">YouTube Songs</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="stat-both" style="color:#10b981;">0</div>
+          <div class="stat-lbl">In Both</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="stat-missing-yt" style="color:#f59e0b;">0</div>
+          <div class="stat-lbl">Missing in YouTube</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="stat-missing-sp" style="color:#f59e0b;">0</div>
+          <div class="stat-lbl">Missing in Spotify</div>
+        </div>
       </div>
-      <div class="stat-card">
-        <div class="stat-val yt" id="val-yt">-</div>
-        <div class="stat-lbl">YouTube Tracks</div>
+
+      <!-- Preview missing tabs -->
+      <div class="tab-bar">
+        <button class="tab-btn active" id="tab-btn-sp" onclick="switchTab('sp')">
+          Songs Missing in YouTube Music (<span id="count-missing-yt">0</span>)
+        </button>
+        <button class="tab-btn" id="tab-btn-yt" onclick="switchTab('yt')">
+          Songs Missing in Spotify (<span id="count-missing-sp">0</span>)
+        </button>
       </div>
-      <div class="stat-card">
-        <div class="stat-val" id="val-only-sp">-</div>
-        <div class="stat-lbl">Only in Spotify</div>
+
+      <div class="table-container" id="tab-content-sp">
+        <table>
+          <thead><tr><th>#</th><th>Song Title</th><th>Artist</th></tr></thead>
+          <tbody id="tbody-sp"></tbody>
+        </table>
       </div>
-      <div class="stat-card">
-        <div class="stat-val" id="val-only-yt">-</div>
-        <div class="stat-lbl">Only in YouTube</div>
+
+      <div class="table-container" id="tab-content-yt" style="display:none;">
+        <table>
+          <thead><tr><th>#</th><th>Song Title</th><th>Artist</th></tr></thead>
+          <tbody id="tbody-yt"></tbody>
+        </table>
       </div>
     </div>
 
-    <!-- Step 2: Merge Options -->
-    <div class="section-box">
-      <div class="section-title">Step 2: Choose Merge Destination</div>
-      <div class="two-col">
+    <!-- Step 3: Merge Options -->
+    <div class="section-box" id="merge-box" style="display:none;">
+      <div class="section-title">Step 3: Choose Merge Action</div>
+      
+      <div class="two-col" style="margin-bottom:14px;">
         <div class="form-group">
-          <label>Merge Into</label>
-          <select id="target-platform">
-            <option value="youtube" selected>YouTube Music Playlist</option>
-            <option value="spotify">Spotify Playlist</option>
+          <label>Merge Direction</label>
+          <select id="merge-direction">
+            <option value="to_youtube">Add Missing Songs Into YouTube Music</option>
+            <option value="to_spotify">Add Missing Songs Into Spotify</option>
+            <option value="both_ways">Sync Both Ways (Make Both Identical)</option>
           </select>
         </div>
         <div class="form-group">
-          <label>Playlist Mode</label>
+          <label>Destination Playlist</label>
           <select id="merge-mode" onchange="toggleNewPlaylistFields()">
-            <option value="new" selected>Create a brand-new merged playlist (Default)</option>
-            <option value="existing">Add missing songs to existing playlist</option>
+            <option value="new">Create Brand New Merged Playlist (Recommended)</option>
+            <option value="existing">Add Directly Into Existing Playlist</option>
           </select>
         </div>
       </div>
 
-      <div class="two-col" id="new-playlist-fields">
-        <div class="form-group">
-          <label>New Playlist Name</label>
-          <input type="text" id="new-playlist-name" value="Merged Library (Spotify + YouTube)">
-        </div>
-        <div class="form-group">
-          <label>Privacy</label>
-          <select id="new-playlist-privacy">
-            <option value="UNLISTED" selected>Unlisted</option>
-            <option value="PRIVATE">Private</option>
-            <option value="PUBLIC">Public</option>
-          </select>
-        </div>
+      <div class="form-group" id="new-playlist-fields">
+        <label>New Playlist Name</label>
+        <input type="text" id="new-pl-name" value="Merged Playlist">
       </div>
 
-      <button class="btn" id="btn-merge" style="width:100%; padding:11px; font-size:14px;" onclick="startMerge()" disabled>
-        ⚡ Merge Playlists Now
+      <button class="btn-primary-big" onclick="startMerge()" id="btn-merge">
+        ⚡ Start Merge
       </button>
-    </div>
 
-    <!-- Progress -->
-    <div class="progress-wrap" id="progress-container">
-      <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600;">
-        <span id="progress-phase">Working...</span>
-        <span id="progress-pct">0%</span>
+      <div class="progress-box" id="progress-box">
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <div class="progress-text" id="progress-text">Processing...</div>
       </div>
-      <div class="progress-bar-bg"><div class="progress-bar-fill" id="progress-fill"></div></div>
-      <div class="status-text" id="status-detail">Preparing...</div>
     </div>
 
-    <!-- Success -->
-    <div class="success-box" id="success-box">
-      <div class="success-title">🎉 Merge Complete!</div>
-      <p style="font-size:12px; color:#c4c4d4; margin-bottom:10px;" id="success-desc"></p>
-      <a href="#" class="btn btn-sm" id="final-link">Open Playlist ↗</a>
-    </div>
-
-    <!-- Live Logs -->
-    <div class="logs-section">
+    <!-- Live Activity Logs -->
+    <div class="section-box">
       <div class="logs-header">
-        <span class="logs-title">📋 Live Application Logs (Selectable)</span>
+        <span style="font-weight:700; color:#f1f5f9;">📋 Live Activity Logs</span>
         <div style="display:flex; gap:8px; align-items:center;">
           <span style="font-size:11px; color:#666;" id="log-count">0 entries</span>
-          <button class="btn btn-secondary btn-sm" onclick="copyLogs()">Copy</button>
-          <button class="btn btn-secondary btn-sm" onclick="clearLogsUI()">Clear</button>
+          <button class="btn btn-secondary btn-sm" onclick="copyLogs()">📋 Copy Logs</button>
+          <button class="btn btn-secondary btn-sm" onclick="clearLogsUI()">🗑 Clear</button>
         </div>
       </div>
       <div class="logs-console" id="logs-console"></div>
     </div>
   </div>
 
-  <!-- API Credentials Modal -->
-  <div class="modal-overlay" id="config-modal">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div style="font-size:16px; font-weight:700;">OAuth API Credentials</div>
-        <button class="close-btn" onclick="closeConfigModal()">✕</button>
-      </div>
-      <div class="hint">
-        To use official Spotify &amp; Google login popups, add these redirect URIs in your developer dashboards:<br>
-        • Spotify Redirect URI: <code>http://127.0.0.1:8765/callback/spotify</code><br>
-        • Google Redirect URI: <code>http://127.0.0.1:8765/callback/google</code>
-      </div>
-      <div class="form-group">
-        <label>Spotify Client ID (from developer.spotify.com)</label>
-        <input type="text" id="cfg-sp-id" placeholder="Paste Spotify Client ID...">
-      </div>
-      <div class="form-group">
-        <label>Google Client ID (from console.cloud.google.com)</label>
-        <input type="text" id="cfg-g-id" placeholder="Paste Google OAuth Client ID...">
-      </div>
-      <div class="form-group">
-        <label>Google Client Secret</label>
-        <input type="password" id="cfg-g-secret" placeholder="Paste Google OAuth Client Secret...">
-      </div>
-      <button class="btn" style="width:100%;" onclick="saveConfig()">Save Credentials</button>
-    </div>
-  </div>
-
   <script>
+    let comparisonData = null;
+
     window.addEventListener('pywebviewready', function() {
       refreshAuthState();
       fetchLogs();
@@ -288,6 +355,7 @@ DASHBOARD_HTML = """
       b.style.display = 'block';
       b.className = 'msg-banner ' + (isError ? 'error' : 'success');
       b.innerText = text;
+      setTimeout(() => { b.style.display = 'none'; }, 8000);
     }
 
     function refreshAuthState() {
@@ -297,7 +365,7 @@ DASHBOARD_HTML = """
         const spAct = document.getElementById('sp-actions');
         if (state.spotify_authenticated) {
           spDot.className = 'dot on';
-          spLbl.innerText = 'Spotify: ' + state.spotify_name;
+          spLbl.innerText = 'Spotify: ' + state.spotify_user;
           spAct.innerHTML = '<button class="btn btn-secondary btn-sm" onclick="disconnectSpotify()">Log Out</button>';
         } else {
           spDot.className = 'dot';
@@ -310,11 +378,11 @@ DASHBOARD_HTML = """
         const ytAct = document.getElementById('yt-actions');
         if (state.youtube_authenticated) {
           ytDot.className = 'dot on';
-          ytLbl.innerText = 'YouTube: ' + state.youtube_name;
+          ytLbl.innerText = 'YouTube Music: ' + state.youtube_user;
           ytAct.innerHTML = '<button class="btn btn-secondary btn-sm" onclick="disconnectYouTube()">Log Out</button>';
         } else {
           ytDot.className = 'dot';
-          ytLbl.innerText = 'YouTube: Not signed in';
+          ytLbl.innerText = 'YouTube Music: Not signed in';
           ytAct.innerHTML = '<button class="btn btn-yt btn-sm" onclick="loginYouTube()">Sign In</button>';
         }
 
@@ -325,15 +393,15 @@ DASHBOARD_HTML = """
     }
 
     function loadPlaylistsDropdowns() {
-      pywebview.api.get_user_playlists().then(res => {
+      pywebview.api.load_user_playlists().then(res => {
         const spSel = document.getElementById('sp-select');
         if (res.spotify && res.spotify.length > 0) {
-          spSel.innerHTML = '<option value="">-- Select a Spotify playlist --</option>' +
+          spSel.innerHTML = '<option value="">-- Choose from your Spotify playlists --</option>' +
             res.spotify.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.tracks_total !== null ? ' (' + p.tracks_total + ')' : ''}</option>`).join('');
         }
         const ytSel = document.getElementById('yt-select');
         if (res.youtube && res.youtube.length > 0) {
-          ytSel.innerHTML = '<option value="">-- Select a YouTube playlist --</option>' +
+          ytSel.innerHTML = '<option value="">-- Choose from your YouTube playlists --</option>' +
             res.youtube.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (${p.tracks_total})</option>`).join('');
         }
       });
@@ -350,7 +418,7 @@ DASHBOARD_HTML = """
     }
 
     function loginSpotify() {
-      showBanner('Opening Spotify login popup in your browser...', false);
+      showBanner('Opening Spotify sign-in popup...', false);
       pywebview.api.login_spotify();
     }
 
@@ -362,152 +430,143 @@ DASHBOARD_HTML = """
     }
 
     function loginYouTube() {
-      showBanner('Opening Google / YouTube login popup in your browser...', false);
+      showBanner('Opening YouTube Music sign-in popup...', false);
       pywebview.api.login_youtube();
     }
 
     function disconnectYouTube() {
       pywebview.api.disconnect_youtube().then(() => {
         refreshAuthState();
-        showBanner('Signed out of YouTube.', false);
+        showBanner('Signed out of YouTube Music.', false);
       });
     }
 
     window.onAuthComplete = function(platform, ok, msg) {
       showBanner(msg, !ok);
-      if (!ok && msg.includes('API Settings')) {
-        openConfigModal();
-      }
       refreshAuthState();
     };
 
-    function openConfigModal() {
-      pywebview.api.get_oauth_config().then(cfg => {
-        document.getElementById('cfg-sp-id').value = cfg.spotify_client_id || '';
-        document.getElementById('cfg-g-id').value = cfg.google_client_id || '';
-        document.getElementById('cfg-g-secret').value = cfg.google_client_secret || '';
-        document.getElementById('config-modal').style.display = 'flex';
-      });
-    }
-
-    function closeConfigModal() {
-      document.getElementById('config-modal').style.display = 'none';
-    }
-
-    function saveConfig() {
-      const spId = document.getElementById('cfg-sp-id').value;
-      const gId = document.getElementById('cfg-g-id').value;
-      const gSec = document.getElementById('cfg-g-secret').value;
-      pywebview.api.save_oauth_config(spId, gId, gSec).then(res => {
-        closeConfigModal();
-        showBanner(res.message, false);
-        refreshAuthState();
-      });
-    }
-
     function toggleNewPlaylistFields() {
       const mode = document.getElementById('merge-mode').value;
-      document.getElementById('new-playlist-fields').style.display = (mode === 'new') ? 'grid' : 'none';
+      document.getElementById('new-playlist-fields').style.display = (mode === 'new') ? 'block' : 'none';
     }
 
     function startCompare() {
       const sp = document.getElementById('sp-input').value.trim();
       const yt = document.getElementById('yt-input').value.trim();
-      document.getElementById('btn-compare').disabled = true;
-      document.getElementById('progress-container').style.display = 'block';
-      document.getElementById('success-box').style.display = 'none';
-      pywebview.api.start_compare(sp, yt);
+      if (!sp || !yt) {
+        showBanner('Please provide both Spotify and YouTube Music playlist links.', true);
+        return;
+      }
+      const btn = document.getElementById('btn-compare');
+      btn.disabled = true;
+      btn.innerText = '⏳ Comparing Playlists...';
+      showBanner('Fetching and comparing playlists...', false);
+      pywebview.api.compare_playlists(sp, yt);
     }
 
-    window.onCompareComplete = function(summary) {
-      document.getElementById('val-sp').innerText = summary.spotify_count.toLocaleString();
-      document.getElementById('val-yt').innerText = summary.yt_count.toLocaleString();
-      document.getElementById('val-only-sp').innerText = summary.only_in_spotify_count.toLocaleString();
-      document.getElementById('val-only-yt').innerText = summary.only_in_yt_count.toLocaleString();
-      document.getElementById('btn-merge').disabled = false;
+    window.onCompareSuccess = function(data) {
+      comparisonData = data;
+      document.getElementById('btn-compare').disabled = false;
+      document.getElementById('btn-compare').innerText = '🔍 Compare Playlists';
+
+      document.getElementById('stat-sp').innerText = data.spotify_count;
+      document.getElementById('stat-yt').innerText = data.yt_count;
+      document.getElementById('stat-both').innerText = data.both_count;
+      document.getElementById('stat-missing-yt').innerText = data.only_in_spotify.length;
+      document.getElementById('stat-missing-sp').innerText = data.only_in_yt.length;
+
+      document.getElementById('count-missing-yt').innerText = data.only_in_spotify.length;
+      document.getElementById('count-missing-sp').innerText = data.only_in_yt.length;
+
+      // Populate tables
+      const tbodySp = document.getElementById('tbody-sp');
+      tbodySp.innerHTML = data.only_in_spotify.length ? data.only_in_spotify.map((t, i) =>
+        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.name)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
+      ).join('') : '<tr><td colspan="3" style="text-align:center; color:#666;">No missing songs! All Spotify songs are in YouTube Music.</td></tr>';
+
+      const tbodyYt = document.getElementById('tbody-yt');
+      tbodyYt.innerHTML = data.only_in_yt.length ? data.only_in_yt.map((t, i) =>
+        `<tr><td>${i+1}</td><td><strong>${escapeHtml(t.title)}</strong></td><td>${escapeHtml(t.artist)}</td></tr>`
+      ).join('') : '<tr><td colspan="3" style="text-align:center; color:#666;">No missing songs! All YouTube Music songs are in Spotify.</td></tr>';
+
+      document.getElementById('result-box').style.display = 'block';
+      document.getElementById('merge-box').style.display = 'block';
+      showBanner('Comparison complete!', false);
     };
 
-    function startMerge() {
-      const target = document.getElementById('target-platform').value;
-      const mode = document.getElementById('merge-mode').value;
-      const name = document.getElementById('new-playlist-name').value;
-      const privacy = document.getElementById('new-playlist-privacy').value;
-      document.getElementById('btn-merge').disabled = true;
-      document.getElementById('progress-container').style.display = 'block';
-      document.getElementById('success-box').style.display = 'none';
-      pywebview.api.start_merge(target, mode, name, privacy);
+    window.onCompareError = function(err) {
+      document.getElementById('btn-compare').disabled = false;
+      document.getElementById('btn-compare').innerText = '🔍 Compare Playlists';
+      showBanner('Comparison failed: ' + err, true);
+    };
+
+    function switchTab(tab) {
+      document.getElementById('tab-btn-sp').className = 'tab-btn' + (tab === 'sp' ? ' active' : '');
+      document.getElementById('tab-btn-yt').className = 'tab-btn' + (tab === 'yt' ? ' active' : '');
+      document.getElementById('tab-content-sp').style.display = tab === 'sp' ? 'block' : 'none';
+      document.getElementById('tab-content-yt').style.display = tab === 'yt' ? 'block' : 'none';
     }
 
-    window.updateProgress = function(pct, text, completed, error, url, isCompare) {
-      document.getElementById('progress-pct').innerText = pct + '%';
-      document.getElementById('progress-fill').style.width = pct + '%';
-      const detail = document.getElementById('status-detail');
-      detail.innerText = text;
-      detail.style.color = error ? '#ff6b60' : '#a0a0b2';
+    function startMerge() {
+      const dir = document.getElementById('merge-direction').value;
+      const mode = document.getElementById('merge-mode').value;
+      const name = document.getElementById('new-pl-name').value;
 
-      if (error) {
-        document.getElementById('btn-compare').disabled = false;
-        document.getElementById('btn-merge').disabled = false;
-      }
-      if (completed) {
-        document.getElementById('btn-compare').disabled = false;
-        if (isCompare) {
-          showBanner(text, false);
-          document.getElementById('progress-container').style.display = 'none';
-        } else {
-          document.getElementById('btn-merge').disabled = false;
-          document.getElementById('progress-container').style.display = 'none';
-          document.getElementById('success-box').style.display = 'block';
-          document.getElementById('success-desc').innerText = text;
-          const link = document.getElementById('final-link');
-          link.href = url;
-          link.onclick = function(e) {
-            e.preventDefault();
-            pywebview.api.open_external_url(url);
-          };
-        }
-      }
+      document.getElementById('btn-merge').disabled = true;
+      document.getElementById('progress-box').style.display = 'block';
+      document.getElementById('progress-fill').style.width = '5%';
+      document.getElementById('progress-text').innerText = 'Starting merge...';
+
+      pywebview.api.start_merge(dir, mode, name, null);
+    }
+
+    window.onProgressUpdate = function(pct, total, text) {
+      document.getElementById('progress-fill').style.width = pct + '%';
+      document.getElementById('progress-text').innerText = text;
+    };
+
+    window.onMergeSuccess = function(msg) {
+      document.getElementById('btn-merge').disabled = false;
+      document.getElementById('progress-fill').style.width = '100%';
+      document.getElementById('progress-text').innerText = 'Completed!';
+      showBanner(msg, false);
+    };
+
+    window.onMergeError = function(err) {
+      document.getElementById('btn-merge').disabled = false;
+      showBanner('Merge failed: ' + err, true);
     };
 
     function fetchLogs() {
       pywebview.api.get_logs().then(logs => {
-        if (!logs) return;
-        const el = document.getElementById('logs-console');
+        const c = document.getElementById('logs-console');
+        const shouldScroll = (c.scrollTop + c.clientHeight >= c.scrollHeight - 30);
+        c.innerText = logs.join('\\n');
         document.getElementById('log-count').innerText = logs.length + ' entries';
-
-        // Do not overwrite DOM if user is currently highlighting text to copy manually
-        const sel = window.getSelection();
-        if (sel && sel.toString().length > 0 && el.contains(sel.anchorNode)) {
-          return;
+        if (shouldScroll) {
+          c.scrollTop = c.scrollHeight;
         }
-
-        const atBottom = el.scrollHeight - el.scrollTop <= el.clientHeight + 40;
-        el.innerHTML = logs.map(l =>
-          `<div class="log-line"><span class="log-time">[${l.time}]</span> <span class="log-${l.level}">[${l.level}]</span> [${l.module}] ${escapeHtml(l.message)}</div>`
-        ).join('');
-        if (atBottom) el.scrollTop = el.scrollHeight;
       });
     }
 
     function copyLogs() {
-      pywebview.api.copy_logs_to_clipboard().then(res => {
-        if (res && res.success) {
-          showBanner('Copied ' + res.count + ' log entries to clipboard!', false);
-        } else {
-          showBanner('Copy failed: ' + (res ? res.error : 'Unknown error'), true);
-        }
+      pywebview.api.copy_logs().then(res => {
+        showBanner('Copied ' + res.count + ' log entries to clipboard!', false);
       });
     }
 
     function clearLogsUI() {
-      pywebview.api.clear_logs().then(() => {
-        document.getElementById('logs-console').innerHTML = '';
+      pywebview.api.clear_all_logs().then(() => {
+        document.getElementById('logs-console').innerText = '';
         document.getElementById('log-count').innerText = '0 entries';
+        showBanner('Logs cleared.', false);
       });
     }
 
     function escapeHtml(str) {
-      return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      if (!str) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
   </script>
 </body>
