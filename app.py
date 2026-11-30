@@ -484,10 +484,10 @@ class SyncAppApi:
                 self._window.evaluate_js(f"window.onCompareSuccess({json.dumps(payload)})")
 
         except Exception as e:
-            logger.error(f"Comparison failed: {e}")
+            logger.error(f"Comparison failed: {e}", exc_info=True)
             if self._window:
-                err_msg = str(e).replace("'", "\\'")
-                self._window.evaluate_js(f"window.onCompareError('{err_msg}')")
+                err_msg = json.dumps(str(e))
+                self._window.evaluate_js(f"window.onCompareError({err_msg})")
 
     # -------------------------------------------------------------
     # Merging Logic (Strictly Non-Destructive)

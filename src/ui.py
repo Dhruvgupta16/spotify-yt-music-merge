@@ -249,9 +249,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="acct-card">
         <div class="acct-info">
           <div class="dot" id="sp-dot"></div>
-          <span class="acct-name" id="sp-label">Spotify: Link / CSV Ready</span>
+          <span class="acct-name" id="sp-label">Spotify: Not signed in</span>
         </div>
-        <div id="sp-actions">
+        <div id="sp-actions" style="display:flex; gap:6px;">
+          <button class="btn btn-primary btn-sm" onclick="loginSpotify()">Sign In</button>
           <button class="btn btn-secondary btn-sm" onclick="importSpotifyFile()">📂 Import CSV</button>
         </div>
       </div>
@@ -471,12 +472,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       pywebview.api.get_auth_state().then(state => {
         const spDot = document.getElementById('sp-dot');
         const spLbl = document.getElementById('sp-label');
+        const spAct = document.getElementById('sp-actions');
         if (state.spotify_authenticated) {
           spDot.className = 'dot on';
           spLbl.innerText = 'Spotify: ' + state.spotify_user;
+          spAct.innerHTML = `
+            <button class="btn btn-secondary btn-sm" onclick="disconnectSpotify()">Log Out</button>
+            <button class="btn btn-secondary btn-sm" onclick="importSpotifyFile()">📂 Import CSV</button>
+          `;
         } else {
-          spDot.className = 'dot on';
-          spLbl.innerText = 'Spotify: Link / CSV Ready';
+          spDot.className = 'dot';
+          spLbl.innerText = 'Spotify: Not signed in';
+          spAct.innerHTML = `
+            <button class="btn btn-primary btn-sm" onclick="loginSpotify()">Sign In</button>
+            <button class="btn btn-secondary btn-sm" onclick="importSpotifyFile()">📂 Import CSV</button>
+          `;
         }
 
         const ytDot = document.getElementById('yt-dot');
@@ -491,6 +501,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           ytLbl.innerText = 'YouTube Music: Not signed in';
           ytAct.innerHTML = '<button class="btn btn-yt btn-sm" onclick="loginYouTube()">Sign In</button>';
         }
+      });
+    }
+
+    function loginSpotify() {
+      showBanner('Opening Spotify sign-in window...', false);
+      pywebview.api.login_spotify();
+    }
+
+    function disconnectSpotify() {
+      pywebview.api.disconnect_spotify().then(() => {
+        refreshAuthState();
+        showBanner('Signed out of Spotify.', false);
       });
     }
 
