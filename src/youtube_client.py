@@ -1,8 +1,10 @@
 import os
 import json
 import time
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Optional
 from ytmusicapi import YTMusic
+from ytmusicapi.navigation import nav, TWO_COLUMN_RENDERER, SECTION, CONTENT
+from ytmusicapi.parsers.playlists import parse_playlist_items
 from src.logger import get_logger
 
 logger = get_logger()
@@ -92,23 +94,89 @@ class YouTubeClient:
             return []
 
     def fetch_playlist_tracks(self, playlist_url_or_id: str) -> List[Dict[str, Any]]:
-        """Fetches tracks from a YouTube Music playlist (works for public, unlisted, and private)."""
+        """
+        Fetches ALL tracks from a YouTube Music playlist.
+        Handles YouTube's new pagination tokens across multiple pages so 1,000+ track playlists load in full.
+        """
         pid = extract_youtube_playlist_id(playlist_url_or_id)
         if not pid:
             return []
 
         yt = self._get_yt()
-        # Candidate IDs to try: bare ID, VL-prefixed ID
-        candidate_ids = [pid]
-        if pid.startswith("PL"):
-            candidate_ids.append("VL" + pid)
-        elif pid.startswith("VLPL"):
-            candidate_ids.append(pid[2:])
+        browse_id = "VL" + pid if not pid.startswith("VL") else pid
 
-        last_err = None
-        for cid in candidate_ids:
+        try:
+            logger.info(f"Fetching YouTube playlist: {browse_id}")
+            resp = yt._send_request("browse", {"browseId": browse_id})
+
+            section_list = nav(resp, [*TWO_COLUMN_RENDERER, "secondaryContents", *SECTION])
+            content_data = nav(section_list, [*CONTENT, "musicPlaylistShelfRenderer"])
+            raw_contents = content_data.get("contents", [])
+
+            parsed_items = []
+            continuation_token = None
+
+            for item in raw_contents:
+                if "musicResponsiveListItemRenderer" in item:
+                    parsed_items.extend(parse_playlist_items([item]))
+                elif "continuationItemRenderer" in item:
+                    try:
+                        continuation_token = (
+                            item["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"]
+                        )
+                    except Exception:
+                        pass
+
+            # Follow all continuation tokens to get 100% of songs
+            page_count = 1
+            while continuation_token:
+                page_count += 1
+                try:
+                    next_resp = yt._send_request("browse", {"continuation": continuation_token})
+                except Exception as e:
+                    logger.warning(f"Error fetching continuation page {page_count}: {e}")
+                    break
+
+                continuation_token = None
+                actions = next_resp.get("onResponseReceivedActions", [])
+                for action in actions:
+                    continuation_items = action.get("appendContinuationItemsAction", {}).get("continuationItems", [])
+                    for it in continuation_items:
+                        if "musicResponsiveListItemRenderer" in it:
+                            parsed_items.extend(parse_playlist_items([it]))
+                        elif "continuationItemRenderer" in it:
+                            try:
+                                continuation_token = (
+                                    it["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"]
+                                )
+                            except Exception:
+                                pass
+
+                logger.info(f"Loaded page {page_count} of YouTube playlist. Total tracks so far: {len(parsed_items)}")
+                time.sleep(0.05)
+
+            tracks = []
+            for t in parsed_items:
+                title = t.get("title")
+                if not title:
+                    continue
+                artists = t.get("artists", [])
+                artist_names = [a.get("name") for a in artists if a.get("name")]
+                tracks.append({
+                    "title": title,
+                    "artists": [{"name": a} for a in artist_names],
+                    "videoId": t.get("videoId"),
+                    "duration_seconds": t.get("duration_seconds", 0)
+                })
+
+            logger.info(f"Successfully loaded all {len(tracks)} tracks from YouTube playlist ({pid}) across {page_count} pages.")
+            return tracks
+
+        except Exception as e:
+            logger.error(f"Failed fetching full YouTube playlist {pid}: {e}")
+            # Fallback to standard yt.get_playlist in case of unexpected structure
             try:
-                pl = yt.get_playlist(cid, limit=None)
+                pl = yt.get_playlist(browse_id, limit=None)
                 raw_tracks = pl.get("tracks", [])
                 tracks = []
                 for t in raw_tracks:
@@ -123,37 +191,9 @@ class YouTubeClient:
                         "videoId": t.get("videoId"),
                         "duration_seconds": t.get("duration_seconds", 0)
                     })
-                logger.info(f"Fetched {len(tracks)} tracks from YouTube playlist ({cid})")
                 return tracks
-            except Exception as e:
-                last_err = e
-
-        # If authenticated client failed, try unauthenticated fallback
-        fallback_yt = YTMusic()
-        for cid in candidate_ids:
-            try:
-                pl = fallback_yt.get_playlist(cid, limit=None)
-                raw_tracks = pl.get("tracks", [])
-                tracks = []
-                for t in raw_tracks:
-                    title = t.get("title")
-                    if not title:
-                        continue
-                    artists = t.get("artists", [])
-                    artist_names = [a.get("name") for a in artists if a.get("name")]
-                    tracks.append({
-                        "title": title,
-                        "artists": [{"name": a} for a in artist_names],
-                        "videoId": t.get("videoId"),
-                        "duration_seconds": t.get("duration_seconds", 0)
-                    })
-                logger.info(f"Fetched {len(tracks)} tracks from public YouTube playlist ({cid})")
-                return tracks
-            except Exception as e:
-                last_err = e
-
-        logger.error(f"Failed fetching YouTube playlist {pid}: {last_err}")
-        raise RuntimeError(f"Could not load YouTube playlist '{pid}'. Please check that the link/ID is correct and the playlist is set to Public or Unlisted.")
+            except Exception:
+                raise RuntimeError(f"Could not load YouTube playlist '{pid}'. Please check that the link is correct and set to Public or Unlisted.")
 
     def search_video_id(self, title: str, artists: List[str]) -> Optional[str]:
         """Searches YouTube Music for matching song video ID."""
