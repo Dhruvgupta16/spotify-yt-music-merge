@@ -8,7 +8,7 @@ DASHBOARD_HTML = """
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
   body { background: #0c0c12; color: #f0f0f5; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 18px 16px; }
-  .card { background: #161624; border: 1px solid #28283c; border-radius: 16px; width: 100%; max-width: 740px; padding: 22px 26px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); }
+  .card { background: #161624; border: 1px solid #28283c; border-radius: 16px; width: 100%; max-width: 740px; padding: 22px 26px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); position: relative; }
   
   .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
   .header-left { display: flex; align-items: center; gap: 12px; }
@@ -18,7 +18,7 @@ DASHBOARD_HTML = """
 
   /* Auth status header pill */
   .auth-pill { display: flex; align-items: center; gap: 8px; background: #1d1d2e; border: 1px solid #32324a; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
-  .auth-pill:hover { border-color: #484866; }
+  .auth-pill:hover { border-color: #484866; transform: translateY(-1px); }
   .auth-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; }
   .auth-dot.connected { background: #34c759; box-shadow: 0 0 8px #34c759; }
 
@@ -50,6 +50,8 @@ DASHBOARD_HTML = """
   .btn:hover { background: #1aa34a; transform: translateY(-1px); }
   .btn-yt { background: #FF0000; }
   .btn-yt:hover { background: #cc0000; }
+  .btn-danger { background: #962222; }
+  .btn-danger:hover { background: #b02626; }
   .btn-secondary { background: #262638; color: #ddd; border: 1px solid #383850; }
   .btn-secondary:hover { background: #323248; color: #fff; }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
@@ -66,7 +68,7 @@ DASHBOARD_HTML = """
   .success-box { margin-top: 14px; padding: 14px; background: rgba(52, 199, 89, 0.12); border: 1px solid rgba(52, 199, 89, 0.4); border-radius: 10px; display: none; }
   .success-title { font-weight: 700; color: #34c759; margin-bottom: 5px; font-size: 14px; }
 
-  /* Live Logs Section (Always Open & Prominent) */
+  /* Live Logs Section (Always Open) */
   .logs-section { margin-top: 18px; border-top: 1px solid #222236; padding-top: 12px; }
   .logs-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   .logs-title { font-size: 11.5px; font-weight: 700; color: #8e8ea0; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px; }
@@ -77,6 +79,18 @@ DASHBOARD_HTML = """
   .log-WARNING { color: #ebcb8b; }
   .log-ERROR { color: #bf616a; font-weight: bold; }
   .log-actions { display: flex; gap: 8px; margin-top: 6px; justify-content: flex-end; }
+
+  /* Modal */
+  .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
+  .modal-card { background: #181828; border: 1px solid #32324c; border-radius: 14px; width: 100%; max-width: 580px; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.8); max-height: 90vh; overflow-y: auto; }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .modal-title { font-size: 16.5px; font-weight: 700; color: #fff; }
+  .close-btn { background: transparent; border: none; color: #8e8ea0; font-size: 20px; cursor: pointer; padding: 2px 6px; }
+  .close-btn:hover { color: #fff; }
+  .auth-method-card { background: #1f1f32; border: 1px solid #32324c; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .auth-method-title { font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 6px; }
+  .auth-method-desc { font-size: 12px; color: #a0a0b8; margin-bottom: 10px; line-height: 1.4; }
+  textarea { width: 100%; height: 80px; background: #12121e; border: 1px solid #2c2c42; border-radius: 8px; padding: 8px; color: #fff; font-family: monospace; font-size: 11px; resize: vertical; outline: none; margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -89,7 +103,7 @@ DASHBOARD_HTML = """
           <div class="subtitle">Smart playlist merger & priority deduplication engine</div>
         </div>
       </div>
-      <div class="auth-pill" id="auth-pill" onclick="trigger1ClickLogin()">
+      <div class="auth-pill" id="auth-pill" onclick="openAuthModal()">
         <div class="auth-dot" id="auth-dot"></div>
         <span id="auth-pill-text">Checking YouTube...</span>
       </div>
@@ -102,6 +116,7 @@ DASHBOARD_HTML = """
     <div class="tab-nav">
       <button class="tab-btn active" id="tab-btn-sync" onclick="switchTab('sync')">⚡ Sync Playlist to YouTube</button>
       <button class="tab-btn" id="tab-btn-custom" onclick="switchTab('custom')">🔄 Import Custom Playlist & CSV</button>
+      <button class="tab-btn" id="tab-btn-auth" onclick="openAuthModal()">🔑 Account & Login Settings</button>
     </div>
 
     <!-- TAB 1: Fast Sync (Uses analyzed / current playlist) -->
@@ -205,26 +220,92 @@ DASHBOARD_HTML = """
     </div>
   </div>
 
+  <!-- Account & Login Modal -->
+  <div class="modal-overlay" id="auth-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">YouTube Music Account & Login</div>
+        <button class="close-btn" onclick="closeAuthModal()">✕</button>
+      </div>
+
+      <div class="msg-banner" id="modal-banner"></div>
+
+      <!-- Current Account Card -->
+      <div class="auth-method-card" id="current-account-box" style="border-color: #383858;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div class="auth-method-title" id="modal-account-status">Checking status...</div>
+            <div style="font-size: 12px; color: #8e8ea0;" id="modal-account-sub">Connected session allows creating playlists on your account</div>
+          </div>
+          <button class="btn btn-danger" id="btn-disconnect" style="padding: 6px 12px; font-size: 12px;" onclick="disconnectAccount()">Switch / Log Out</button>
+        </div>
+      </div>
+
+      <!-- Option 1: Interactive Browser Login -->
+      <div class="auth-method-card">
+        <div class="auth-method-title">Option 1: Interactive Browser Login (Log in yourself)</div>
+        <div class="auth-method-desc">
+          Opens YouTube Music in your normal browser so you can sign into any Google account or choose your profile.
+        </div>
+        <div style="display:flex; gap: 8px; flex-wrap: wrap;">
+          <button class="btn btn-secondary" onclick="openBrowserLogin()">🌐 1. Open YouTube Music in Browser</button>
+          <button class="btn btn-yt" onclick="captureSession()">✓ 2. I'm Signed In (Capture Session)</button>
+        </div>
+      </div>
+
+      <!-- Option 2: Quick Auto-Detect -->
+      <div class="auth-method-card">
+        <div class="auth-method-title">Option 2: 1-Click Auto-Detect</div>
+        <div class="auth-method-desc">
+          Instantly captures your active YouTube session from Chrome or Firefox.
+        </div>
+        <button class="btn btn-secondary" onclick="quickAutoDetect()">⚡ Quick Auto-Detect</button>
+      </div>
+
+      <!-- Option 3: Manual / Custom Headers -->
+      <div class="auth-method-card">
+        <div class="auth-method-title" style="cursor: pointer;" onclick="toggleManualSection()">
+          <span>Option 3: Manual Session Paste</span>
+          <span style="font-size: 11px; color: #8e8ea0; margin-left: 6px;">(Click to expand)</span>
+        </div>
+        <div id="manual-section" style="display: none; margin-top: 10px;">
+          <div class="auth-method-desc">Paste your custom headers, cookie string, or browser.json here:</div>
+          <textarea id="manual-headers-input" placeholder="Paste headers or JSON here..."></textarea>
+          <button class="btn btn-secondary" style="padding: 6px 14px; font-size: 12px;" onclick="saveManualSession()">Save Custom Session</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     let isAuthed = false;
     let selectedCsvPath = "Liked_Songs.csv";
 
     // Globally expose updateAuthUI so Python can invoke it anytime via evaluate_js
-    window.updateAuthUI = function(authed) {
+    window.updateAuthUI = function(authed, accountName) {
       isAuthed = authed;
       const dot = document.getElementById('auth-dot');
       const text = document.getElementById('auth-pill-text');
       const syncBtn = document.getElementById('btn-sync');
+      const modalStatus = document.getElementById('modal-account-status');
+      const modalSub = document.getElementById('modal-account-sub');
+      const disBtn = document.getElementById('btn-disconnect');
 
       if (authed) {
         dot.className = 'auth-dot connected';
         text.innerText = 'Connected (YouTube)';
         syncBtn.disabled = false;
+        if (modalStatus) modalStatus.innerText = '🟢 Connected to YouTube Music';
+        if (modalSub) modalSub.innerText = 'Ready to build playlists on your account';
+        if (disBtn) disBtn.style.display = 'inline-flex';
         hideBanner();
       } else {
         dot.className = 'auth-dot';
-        text.innerText = '1-Click Connect';
+        text.innerText = 'Log In to YouTube';
         syncBtn.disabled = true;
+        if (modalStatus) modalStatus.innerText = '🔴 Not Connected';
+        if (modalSub) modalSub.innerText = 'Choose a login method below to sign into your YouTube account';
+        if (disBtn) disBtn.style.display = 'none';
       }
     };
 
@@ -246,6 +327,95 @@ DASHBOARD_HTML = """
       document.getElementById('status-banner').style.display = 'none';
     }
 
+    function showModalBanner(text, isError) {
+      const b = document.getElementById('modal-banner');
+      b.style.display = 'block';
+      b.className = 'msg-banner ' + (isError ? 'error' : 'success');
+      b.innerText = text;
+    }
+
+    function hideModalBanner() {
+      document.getElementById('modal-banner').style.display = 'none';
+    }
+
+    function openAuthModal() {
+      document.getElementById('auth-modal').style.display = 'flex';
+      hideModalBanner();
+      refreshStats();
+    }
+
+    function closeAuthModal() {
+      document.getElementById('auth-modal').style.display = 'none';
+      refreshStats();
+    }
+
+    function openBrowserLogin() {
+      showModalBanner('Opening YouTube Music in your browser. Log into your account there!', false);
+      pywebview.api.open_login_browser();
+    }
+
+    function captureSession() {
+      showModalBanner('Capturing your active browser session...', false);
+      pywebview.api.capture_browser_session().then(res => {
+        if (res.success) {
+          showModalBanner(res.message, false);
+          window.updateAuthUI(true);
+          refreshStats();
+          setTimeout(closeAuthModal, 1200);
+        } else {
+          showModalBanner(res.message, true);
+        }
+      }).catch(err => {
+        showModalBanner('Error: ' + err, true);
+      });
+    }
+
+    function quickAutoDetect() {
+      showModalBanner('Detecting active YouTube session in Chrome/Firefox...', false);
+      pywebview.api.capture_browser_session().then(res => {
+        if (res.success) {
+          showModalBanner(res.message, false);
+          window.updateAuthUI(true);
+          refreshStats();
+          setTimeout(closeAuthModal, 1200);
+        } else {
+          showModalBanner(res.message, true);
+        }
+      });
+    }
+
+    function disconnectAccount() {
+      if (!confirm('Are you sure you want to disconnect / log out?')) return;
+      pywebview.api.disconnect_account().then(res => {
+        window.updateAuthUI(false);
+        showModalBanner('Disconnected successfully. You can now log into a different account.', false);
+        refreshStats();
+      });
+    }
+
+    function toggleManualSection() {
+      const s = document.getElementById('manual-section');
+      s.style.display = s.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function saveManualSession() {
+      const text = document.getElementById('manual-headers-input').value.trim();
+      if (!text) {
+        showModalBanner('Please paste headers or JSON first.', true);
+        return;
+      }
+      pywebview.api.save_manual_headers(text).then(res => {
+        if (res.success) {
+          showModalBanner(res.message, false);
+          window.updateAuthUI(true);
+          refreshStats();
+          setTimeout(closeAuthModal, 1200);
+        } else {
+          showModalBanner(res.message, true);
+        }
+      });
+    }
+
     function switchTab(tab) {
       document.getElementById('tab-sync-pane').style.display = tab === 'sync' ? 'block' : 'none';
       document.getElementById('tab-custom-pane').style.display = tab === 'custom' ? 'block' : 'none';
@@ -255,7 +425,7 @@ DASHBOARD_HTML = """
 
     function refreshStats() {
       pywebview.api.get_stats().then(data => {
-        window.updateAuthUI(data.authenticated);
+        window.updateAuthUI(data.authenticated, data.account_name);
         if (data.summary) {
           if (data.summary.original_yt_count !== undefined) document.getElementById('val-yt').innerText = data.summary.original_yt_count.toLocaleString();
           if (data.summary.spotify_liked_count !== undefined) document.getElementById('val-spotify').innerText = data.summary.spotify_liked_count.toLocaleString();
@@ -267,25 +437,6 @@ DASHBOARD_HTML = """
           syncBtn.innerText = `⚡ Build & Sync Merged Playlist (${data.total.toLocaleString()} Tracks)`;
           syncBtn.disabled = !data.authenticated || data.total === 0;
         }
-      });
-    }
-
-    function trigger1ClickLogin() {
-      const text = document.getElementById('auth-pill-text');
-      text.innerText = 'Connecting...';
-      showBanner('Detecting your browser YouTube session...', false);
-
-      pywebview.api.one_click_login().then(res => {
-        if (res.success) {
-          showBanner(res.message, false);
-          refreshStats();
-        } else {
-          showBanner(res.message, true);
-          window.updateAuthUI(false);
-        }
-      }).catch(err => {
-        showBanner('Error: ' + err, true);
-        window.updateAuthUI(false);
       });
     }
 

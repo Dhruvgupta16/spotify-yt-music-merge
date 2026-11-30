@@ -88,7 +88,63 @@ def auto_detect_browser_session() -> Tuple[bool, Optional[Dict[str, str]], str]:
     except Exception as e:
         logger.debug(f"Firefox check: {e}")
 
-    return False, None, "No active YouTube session found in Chrome or Firefox. Please log into YouTube in your browser first."
+    return False, None, "No active YouTube session found. Please sign into YouTube in your browser first."
+
+def parse_custom_headers(raw_input: str) -> Tuple[bool, Optional[Dict[str, str]], str]:
+    """Parses custom headers or JSON provided by user."""
+    if not raw_input or not raw_input.strip():
+        return False, None, "Input is empty."
+
+    raw = raw_input.strip()
+
+    # JSON format
+    if raw.startswith("{") and raw.endswith("}"):
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return True, data, "Parsed JSON session."
+        except Exception as e:
+            return False, None, f"JSON parse error: {e}"
+
+    headers = {}
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ":" in line:
+            parts = line.split(":", 1)
+            k = parts[0].strip().lstrip(":").lower()
+            v = parts[1].strip()
+            if k and v:
+                headers[k] = v
+
+    cookie_str = headers.get("cookie", "")
+    if not cookie_str and "=" in raw:
+        cookie_str = raw.replace("\n", " ").strip()
+
+    if not cookie_str:
+        return False, None, "Could not find a 'Cookie' header."
+
+    sapisid_match = re.search(r"(?:^|;\s*)(?:__Secure-3PAPISID|SAPISID)=([^;]+)", cookie_str)
+    if not sapisid_match:
+        return False, None, "Cookie is missing SAPISID / __Secure-3PAPISID."
+
+    sapisid = sapisid_match.group(1).strip()
+    auth_header = headers.get("authorization")
+    if not auth_header or not auth_header.startswith("SAPISIDHASH"):
+        auth_header = generate_sapisid_hash(sapisid)
+
+    formatted = {
+        "User-Agent": headers.get("user-agent", DEFAULT_USER_AGENT),
+        "Accept": "*/*",
+        "Accept-Language": headers.get("accept-language", "en-US,en;q=0.9"),
+        "Content-Type": "application/json",
+        "X-Goog-AuthUser": headers.get("x-goog-authuser", "0"),
+        "x-origin": ORIGIN,
+        "authorization": auth_header,
+        "cookie": cookie_str
+    }
+    return True, formatted, "Headers parsed successfully."
 
 def validate_headers(headers: Dict[str, str]) -> Tuple[bool, Optional[Dict[str, Any]], str]:
     """
@@ -136,6 +192,18 @@ def load_headers(filepath: str) -> Optional[Dict[str, str]]:
     except Exception as e:
         logger.error(f"Error loading headers from {filepath}: {e}")
         return None
+
+def disconnect_session(filepath: str) -> bool:
+    """Removes the saved session file to disconnect the current account."""
+    if os.path.exists(filepath):
+        try:
+            os.remove(filepath)
+            logger.info(f"Disconnected account: removed {filepath}")
+            return True
+        except Exception as e:
+            logger.error(f"Error removing {filepath}: {e}")
+            return False
+    return True
 
 def check_auth_status(filepath: str) -> Tuple[bool, Optional[Dict[str, Any]], str]:
     """Checks whether the saved auth file exists and is still valid."""

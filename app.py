@@ -25,7 +25,9 @@ from src.auth import (
     save_headers,
     validate_headers,
     check_auth_status,
-    auto_detect_browser_session
+    auto_detect_browser_session,
+    disconnect_session,
+    parse_custom_headers
 )
 from src.extractor import fetch_youtube_playlist, load_spotify_csv
 from src.matcher import deduplicate_tracks, resolve_tracks_to_video_ids
@@ -45,7 +47,7 @@ class SyncAppApi:
         logger.info(f"Initialized SyncAppApi. Base directory: {get_base_dir()}")
         logger.info(f"Tracks data file: {self.tracks_json_path}")
         
-        # 1. Fast local session verification (takes ~2ms)
+        # Fast local session verification (takes ~2ms)
         self.check_existing_auth()
 
     def check_existing_auth(self):
@@ -71,23 +73,47 @@ class SyncAppApi:
         self.account_name = ""
         return False
 
-    def one_click_login(self):
-        """Called when user clicks connect in UI."""
-        logger.info("User requested browser session refresh...")
+    def open_login_browser(self):
+        """Opens YouTube Music in user's browser so they can log in themselves."""
+        logger.info("Opening YouTube Music in browser for user login...")
+        webbrowser.open("https://music.youtube.com")
+        return {"status": "opened"}
+
+    def capture_browser_session(self):
+        """Captures session cookies from the browser after user logs in."""
+        logger.info("Capturing browser session after user login...")
         ok, headers, msg = auto_detect_browser_session()
         if ok and headers:
             save_headers(headers, self.browser_json_path)
             self.authenticated = True
             self.account_name = "YouTube Music User"
-            logger.info(f"Browser session connected: {msg}")
-            return {"success": True, "message": msg}
+            logger.info(f"Successfully captured session: {msg}")
+            return {"success": True, "message": "Successfully captured session and connected to YouTube Music!"}
         
-        logger.warning(f"Browser detection: {msg}")
-        webbrowser.open("https://music.youtube.com")
-        return {
-            "success": False,
-            "message": "Opened YouTube Music. Sign in to your account, then click 'Connect' again."
-        }
+        logger.warning(f"Session capture failed: {msg}")
+        return {"success": False, "message": msg}
+
+    def disconnect_account(self):
+        """Disconnects the current account and deletes browser.json."""
+        logger.info("Disconnecting current account...")
+        disconnect_session(self.browser_json_path)
+        self.authenticated = False
+        self.account_name = ""
+        return {"success": True, "message": "Disconnected successfully."}
+
+    def save_manual_headers(self, raw_input: str):
+        """Allows pasting manual headers or JSON session."""
+        logger.info("Processing manual session input...")
+        ok, headers, msg = parse_custom_headers(raw_input)
+        if not ok or not headers:
+            logger.warning(f"Manual parse failed: {msg}")
+            return {"success": False, "message": msg}
+
+        save_headers(headers, self.browser_json_path)
+        self.authenticated = True
+        self.account_name = "YouTube Music User"
+        logger.info("Saved manual session successfully.")
+        return {"success": True, "message": "Custom session saved and verified!"}
 
     def get_stats(self):
         """Returns statistics and authentication status to the UI."""
